@@ -8,13 +8,13 @@
 
 ## Local Demo Accounts (Fictional — UrbanNest Realty)
 When `SEED_DEMO_DATA=true` and `python -m app.db.seed` is executed:
-- Admin: `admin@urbannest-demo.local` / password from `DEMO_ADMIN_PASSWORD` (default in `.env.example`: `UrbanNestDemo!2026`)
-- Manager: `manager@urbannest-demo.local` / same demo password
-- Sales Executive 1: `ananya@urbannest-demo.local` / same demo password
-- Sales Executive 2: `rohan@urbannest-demo.local` / same demo password
-- Sales Executive 3: `sneha@urbannest-demo.local` / same demo password
-- Sales Executive 4: `vikram@urbannest-demo.local` / same demo password
-- Sales Executive 5: `kavya@urbannest-demo.local` / same demo password
+- Admin: `admin@urbannest-demo.example.com` / password from `DEMO_ADMIN_PASSWORD` (default in `.env.example`: `UrbanNestDemo!2026`)
+- Manager: `manager@urbannest-demo.example.com` / same demo password
+- Sales Executive 1: `ananya@urbannest-demo.example.com` / same demo password
+- Sales Executive 2: `rohan@urbannest-demo.example.com` / same demo password
+- Sales Executive 3: `sneha@urbannest-demo.example.com` / same demo password
+- Sales Executive 4: `vikram@urbannest-demo.example.com` / same demo password
+- Sales Executive 5: `kavya@urbannest-demo.example.com` / same demo password
 
 *These accounts are strictly fictional demonstration fixtures for local/hackathon use. Never reuse demo passwords in production.*
 
