@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     rate_limit_enabled: bool = True
-    rate_limit_per_minute: int = 120
+    rate_limit_per_minute: int = 300
     auth_rate_limit_per_minute: int = 20
 
     # Database (authoritative transactional store)

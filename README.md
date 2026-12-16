@@ -1,94 +1,98 @@
 # LeadMind AI
 
-**AI-powered sales lead management and persistent-memory follow-up agent for residential real estate.**
+**Memory-powered AI sales lead management and intelligent follow-up agent for residential real estate.**
 
-> "We are not building a system that sends more follow-up messages. We are building a system that knows why, when and how to follow up with each individual prospect."
+> *"We are not building a system that sends more follow-up messages. We are building a system that knows why, when, and how to follow up with each individual prospect."*
 
-Built around **UrbanNest Realty** (clearly labeled **fictional demonstration data** for residential real estate in Hyderabad, India) with **Hindsight by Vectorize** as the persistent contextual memory layer and **PostgreSQL** as the authoritative transactional database.
+Built around **UrbanNest Realty** (clearly labeled **fictional Hyderabad residential real estate demo data**) with **Hindsight Cloud `v1.3.0` by Vectorize** for persistent contextual memory, **Groq `qwen/qwen3.8-27b`** for structured LLM reasoning, and **PostgreSQL 16** as the authoritative transactional database.
 
-## Status & Architecture
+## The Business Problem
+High-intent residential real estate enquiries arrive across website forms, portals, ads, and WhatsApp. Without persistent memory:
+1. Salespeople forget prior conversations and promised brochures/payment plans.
+2. Prospects repeat their budget, bedrooms, and preferred locality on every follow-up.
+3. Revised requirements (e.g., `Gachibowli → Kokapet`, `₹70L → ₹75L`) silently overwrite history or stay stale.
+4. Hot leads ready for a site visit or negotiation are handed to humans without a usable briefing.
 
-See [docs/PHASE_TRACKER.md](docs/PHASE_TRACKER.md) for current implementation progress and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full system design.
-
+## Architecture (Modular Monolith)
 ```text
-Prospect / Dashboard (Next.js, React, TS, Tailwind, Recharts)
-        │
-        ▼ REST /api/v1 (JWT + RBAC + Tenant Isolation)
-FastAPI Modular Monolith
-        ├── PostgreSQL (SQLAlchemy 2.x + Alembic + Psycopg 3)
-        └── Agent Orchestrator (controlled tools, safety guards)
-                ├── LLM Provider Abstraction (Groq / OpenAI-compatible)
-                ├── Hindsight Persistent Memory (hindsight-client)
-                ├── Deterministic Property Matching Engine
-                ├── Follow-up Decision Engine & Background Worker
+Prospect / Sales Dashboard (Next.js 15, React, TypeScript, Tailwind, Recharts)
+        │  REST /api/v1 (JWT + HttpOnly Cookie + CSRF + RBAC + Tenant Isolation)
+        ▼
+FastAPI Modular Monolith (backend/app/)
+        ├── PostgreSQL 16 (SQLAlchemy 2.x, Alembic, Psycopg 3) — System of Record
+        │       18 tables incl. immutable lead_requirement_history & memory_operation_logs
+        └── Agent Orchestrator (backend/app/agents/) — Validated Pydantic Tools Only
+                ├── Hindsight Memory (hindsight-client==1.3.2, Cloud v1.3.0)
+                │       Bank per prospect: org_{org_id_hex}__lead_{lead_id_hex}
+                ├── LLM Provider Abstraction (Groq qwen/qwen3.8-27b, Retry-After 429)
+                ├── Deterministic Property Matcher (grounded catalogue + INR deltas)
+                ├── Follow-up Decision Engine & Worker (worker/worker.py)
                 ├── Human Handoff Briefing Generator
-                └── Messaging Adapter (Simulated + WhatsApp Cloud API)
+                └── Messaging Adapter (Simulated inbox + Official WhatsApp HMAC webhook)
 ```
+**Key architectural boundaries**: Frontend never touches PostgreSQL directly; every query is scoped by `organization_id`; LLM has zero arbitrary SQL/code execution; ungrounded property claims are flagged; Hindsight outages and LLM rate limits are surfaced honestly without fabricating memory recalls.
 
-## Quick Start (Local)
-
-### Prerequisites
-- Docker & Docker Compose (for PostgreSQL and optional Hindsight)
-- Python 3.12+ (or `uv`)
-- Node.js 20+ (and `npm` or `pnpm`)
-
-### 1. Configure Environment
+## Quick Start (Verified Demo Commands)
 ```bash
-cp .env.example .env
-```
-Set your secrets (`SECRET_KEY`, `POSTGRES_PASSWORD`). Optionally set `LLM_API_KEY` (Groq) and `HINDSIGHT_API_URL` / `HINDSIGHT_API_KEY`.
-
-### 2. Start PostgreSQL
-```bash
+# 1. Start PostgreSQL 16 (does not reset existing data)
+cd /Users/gunavishnu/.gemini/antigravity/scratch/leadmind-ai
 docker compose up -d db
-```
-*(Optional: to run self-hosted Hindsight with Groq, see [infrastructure/docker-compose.hindsight.yml](infrastructure/docker-compose.hindsight.yml).)*
 
-### 3. Run Backend & Migrations
-```bash
+# 2. Configure .env (never commit .env!)
+#    cp .env.example .env
+#    Set SECRET_KEY, HINDSIGHT_API_URL=https://api.hindsight.vectorize.io,
+#    HINDSIGHT_API_KEY, LLM_API_KEY (Groq), LLM_MODEL=qwen/qwen3.8-27b.
+#    For strict live demos (no silent fallback on 429): ALLOW_DETERMINISTIC_FALLBACK=false
+
+# 3. Migrate & idempotently seed UrbanNest Realty demo data (skips if already seeded)
 cd backend
-uv venv --python 3.12 .venv
-source .venv/bin/activate
-uv pip install -e ".[dev]"
-alembic upgrade head
-python -m app.db.seed
-uvicorn app.main:app --reload --port 8000
-```
+.venv/bin/alembic upgrade head
+.venv/bin/python -m app.db.seed
 
-### 4. Run Background Follow-up Worker
-```bash
-cd worker
-python worker.py
+# 4. Run FastAPI backend (port 8000)
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-
-### 5. Run Frontend
+In a second terminal, start the Next.js frontend:
 ```bash
-cd apps/web
-npm install
+cd /Users/gunavishnu/.gemini/antigravity/scratch/leadmind-ai/apps/web
 npm run dev
 ```
-Open `http://localhost:3000`. Default fictional demo accounts are documented in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md).
+*(Or production standalone mode: `npm run build && cp -r .next/static .next/standalone/.next/static && HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js`.)*
 
-## Key Features
-- **Persistent Memory (Hindsight)**: Per-tenant, per-prospect memory banks (`org-{org_id}__lead-{lead_id}`) using official `hindsight-client` (`aretain`, `arecall`, `areflect`). Real operation logs and honest degradation when Hindsight is unavailable.
-- **Memory On vs Off Comparison**: Side-by-side endpoint and UI comparing stateless vs Hindsight-backed responses on Priya's and Arjun's journeys.
-- **Authoritative CRM (PostgreSQL)**: Full lead lifecycle, requirement evolution history (never silently losing outdated budgets/locations), consent & opt-out records, audit events.
-- **Deterministic Property Matching**: Grounded strictly in catalogued Hyderabad demo properties with exact vs approximate labels, budget delta explanations, and last-verified timestamps.
-- **Intelligent Follow-up Engine**: Contact-frequency policies, opt-out compliance, promised-info triggers, human approval queue for drafts, idempotent worker retries.
-- **Human Handoff**: Automatic escalation triggers (site visit, negotiation, complaint, low confidence, explicit request) with structured salesperson briefings.
-- **Band AI Workflow**: Documented in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md).
+Open `http://127.0.0.1:3000/login` and click **Fill Demo** (`admin@urbannest-demo.example.com` / `UrbanNestDemo!2026`).
+
+## Pre-Demo Verification
+```bash
+# Check live PostgreSQL + Hindsight Cloud v1.3.0 + Groq health
+curl -sS http://127.0.0.1:8000/api/v1/health | python3 -m json.tool
+
+# Run deterministic offline verification (Ruff, PG16 pytest, ESLint, TS, build, Docker Compose)
+./scripts/verify_all.sh
+
+# Run live external integration test (auto-deletes its temporary Hindsight banks)
+cd backend && .venv/bin/pytest -m live -v -s --tb=short
+```
+
+## Verified Capabilities vs Honest Limitations
+| Area | Status | Notes |
+| --- | --- | --- |
+| **PostgreSQL CRM & Pipeline** | Verified (Live PG16) | 18 app tables, immutable `lead_requirement_history`, Kanban, soft-archive RBAC |
+| **Hindsight Cloud `v1.3.0`** | Verified (Live) | `retain`, cross-session `recall`, `reflect`, `list_memories`, bank isolation, empty-bank 404 fix, `delete_bank` |
+| **Groq `qwen/qwen3.8-27b`** | Verified (Live) | Qualification, grounding checks, prompt-injection refusal, HTTP 429 `Retry-After` backoff |
+| **Strict No-Silent-Fallback Mode** | Verified (Live) | Local demo `.env` sets `ALLOW_DETERMINISTIC_FALLBACK=false` |
+| **Safe Chat Formatting** | Verified (Playwright) | Pure-React `SafeRichText` renders `**bold**` & structured reflections without `dangerouslySetInnerHTML` |
+| **Messaging Inbox** | Simulated (Labeled) | Standalone demo channel; WhatsApp webhook HMAC + dedup tested offline, Meta creds not connected (`KI-004`) |
+| **Groq Free-Tier Rate Limit** | Known Limit (`KI-009`) | 1,000 OTPM (~2 full turns/min); space turns ~20–25s apart or upgrade Groq tier |
+| **Remote GitHub Actions / Cloud** | Unverified (`KI-008`) | `gh` CLI not installed & cloud accounts not connected; verify Actions at repo URL |
+| **Band AI Desktop** | External (`KI-005`) | Workflow documented in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md); app not installed locally |
 
 ## Documentation
-- [Project Overview](docs/PROJECT_OVERVIEW.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Development Guide & Band AI](docs/DEVELOPMENT_GUIDE.md)
-- [Database Design](docs/DATABASE_DESIGN.md)
-- [API Reference](docs/API_REFERENCE.md)
-- [Agent Design](docs/AGENT_DESIGN.md)
+- [Demo Script (60s + 3-min)](docs/DEMO_SCRIPT.md)
 - [Hindsight Memory Design](docs/HINDSIGHT_MEMORY_DESIGN.md)
-- [Security](docs/SECURITY.md)
-- [Testing](docs/TESTING.md)
-- [Deployment](docs/DEPLOYMENT.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Known Issues & Limits](docs/KNOWN_ISSUES.md)
+- [Testing Report](docs/TESTING.md)
 - [Phase Tracker](docs/PHASE_TRACKER.md)
-- [Known Issues](docs/KNOWN_ISSUES.md)
-- [Demo Script](docs/DEMO_SCRIPT.md)
+- [Deployment Guide](docs/DEPLOYMENT.md)
+- [Security](docs/SECURITY.md)
+- [Development Guide & Band AI](docs/DEVELOPMENT_GUIDE.md)

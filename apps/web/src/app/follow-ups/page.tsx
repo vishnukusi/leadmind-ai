@@ -15,6 +15,7 @@ import {
   LoadingState,
   Modal,
   PageHeader,
+  SafeRichText,
 } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 import type { Appointment, FollowupTask, Lead } from "@/lib/types";
@@ -201,7 +202,7 @@ export default function FollowupsPage() {
                   {t.suggested_message ? (
                     <div className="mt-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs text-slate-700">
                       <span className="font-medium text-slate-500">Suggested draft: </span>
-                      {t.suggested_message}
+                      <SafeRichText text={t.suggested_message} />
                     </div>
                   ) : null}
                   {t.last_error ? (

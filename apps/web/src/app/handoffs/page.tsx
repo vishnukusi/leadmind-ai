@@ -15,10 +15,11 @@ import {
   LoadingState,
   Modal,
   PageHeader,
+  SafeRichText,
 } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 import type { Handoff, Lead, SalesExec } from "@/lib/types";
-import { formatDateTime, humanize } from "@/lib/utils";
+import { formatDateTime, formatINR, humanize } from "@/lib/utils";
 
 export default function HandoffsPage() {
   const { user } = useAuth();
@@ -106,6 +107,7 @@ export default function HandoffsPage() {
     conversation_summary?: string[];
     promises_pending?: string[];
     objections?: string[];
+    relevant_memory?: Array<{ text?: string }>;
     site_visit_status?: string;
     recommended_next_action?: string;
     escalation_reason?: string;
@@ -214,7 +216,9 @@ export default function HandoffsPage() {
                   <div className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
                     Recommended Next Action
                   </div>
-                  <p className="mt-1">{brief.recommended_next_action || selected.trigger_reason}</p>
+                  <div className="mt-1">
+                    <SafeRichText text={brief.recommended_next_action || selected.trigger_reason} />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -223,7 +227,7 @@ export default function HandoffsPage() {
                     <dl className="space-y-1">
                       {Object.entries(brief.current_requirements || {}).map(([k, v]) => (
                         <div key={k} className="flex justify-between gap-2">
-                          <dt className="text-slate-500">{humanize(k)}</dt>
+                          <dt className="shrink-0 whitespace-nowrap text-slate-500">{humanize(k)}</dt>
                           <dd className="text-right font-medium text-slate-800">
                             {Array.isArray(v) ? v.join(", ") || "—" : String(v ?? "—")}
                           </dd>
@@ -252,6 +256,37 @@ export default function HandoffsPage() {
                   </div>
                 </div>
 
+                {(brief.requirement_changes || []).length > 0 ? (
+                  <div className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-3.5 text-xs">
+                    <div className="mb-1.5 font-semibold text-amber-950">
+                      Requirement Changes (Evolution Preserved)
+                    </div>
+                    <ul className="space-y-1 text-amber-900">
+                      {brief.requirement_changes?.slice(0, 6).map((ch, idx) => (
+                        <li key={idx}>
+                          <span className="font-medium">{humanize(ch.field)}:</span>{" "}
+                          {ch.field.includes("budget")
+                            ? `${formatINR(ch.from as number)} → ${formatINR(ch.to as number)}`
+                            : `${String(ch.from ?? "unset")} → ${String(ch.to ?? "unset")}`}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {(brief.relevant_memory || []).length > 0 ? (
+                  <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-3.5 text-xs">
+                    <div className="mb-1.5 font-semibold text-emerald-950">
+                      Recalled Hindsight Memory ({brief.relevant_memory?.length})
+                    </div>
+                    <ul className="space-y-1 text-emerald-900">
+                      {brief.relevant_memory?.slice(0, 4).map((m, idx) => (
+                        <li key={idx}>• {m.text || ""}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
                 {(brief.conversation_summary || []).length > 0 ? (
                   <div>
                     <div className="mb-1.5 text-xs font-semibold text-slate-800">
@@ -259,7 +294,9 @@ export default function HandoffsPage() {
                     </div>
                     <div className="space-y-1 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-700">
                       {brief.conversation_summary?.map((line, i) => (
-                        <p key={i}>{line}</p>
+                        <div key={i}>
+                          <SafeRichText text={line} />
+                        </div>
                       ))}
                     </div>
                   </div>
