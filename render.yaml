@@ -1,14 +1,16 @@
-# Render Blueprint for LeadMind AI staging.
-# This file defines infrastructure only; it does not create or deploy services
-# until this blueprint is explicitly applied in the Render dashboard.
+# Free-tier Render staging for LeadMind AI.
+# The API is deployed as one free web service. The database-backed follow-up
+# and outbound queue worker is intentionally not provisioned on the free tier:
+# Render background workers require a paid instance. Queue processing remains
+# inactive until a worker-capable plan is selected.
 services:
   - type: web
     name: leadmind-staging-api
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    branch: main
+    branch: chore/staging-deployment-setup
     autoDeploy: false
     healthCheckPath: /health/ready
     preDeployCommand: alembic upgrade head
@@ -20,11 +22,10 @@ services:
       - key: PORT
         value: "8000"
       - key: SECRET_KEY
-        sync: false
+        generateValue: true
       - key: COOKIE_SECURE
         value: "true"
-      # Default Vercel/Render domains are cross-site. Prefer custom same-site
-      # subdomains; use None + Secure only when testing separate default domains.
+      # Default Vercel and Render domains are cross-site.
       - key: COOKIE_SAMESITE
         value: none
       - key: CORS_ORIGINS
@@ -43,12 +44,9 @@ services:
         value: "true"
       - key: RATE_LIMIT_BACKEND
         value: memory
+      # Hindsight is disabled to keep staging usable without paid credentials.
       - key: HINDSIGHT_ENABLED
-        value: "true"
-      - key: HINDSIGHT_API_URL
-        value: https://api.hindsight.vectorize.io
-      - key: HINDSIGHT_API_KEY
-        sync: false
+        value: "false"
       - key: LLM_PROVIDER
         value: groq
       - key: LLM_API_KEY
@@ -58,57 +56,7 @@ services:
       - key: LLM_MODEL
         value: qwen/qwen3.8-27b
       - key: ALLOW_DETERMINISTIC_FALLBACK
-        value: "false"
-      - key: SEED_DEMO_DATA
-        value: "false"
-      - key: SIMULATED_CHANNEL_ENABLED
         value: "true"
-      - key: WHATSAPP_ENABLED
-        value: "false"
-
-  - type: worker
-    name: leadmind-staging-worker
-    runtime: docker
-    plan: starter
-    dockerfilePath: ./worker/Dockerfile
-    dockerContext: .
-    branch: main
-    autoDeploy: false
-    envVars:
-      - key: APP_ENV
-        value: staging
-      - key: DEBUG
-        value: "false"
-      - key: SECRET_KEY
-        sync: false
-      - key: COOKIE_SECURE
-        value: "true"
-      - key: COOKIE_SAMESITE
-        value: none
-      - key: DATABASE_URL
-        sync: false
-      - key: DB_POOL_SIZE
-        value: "3"
-      - key: DB_MAX_OVERFLOW
-        value: "2"
-      - key: ALLOW_PUBLIC_REGISTRATION
-        value: "false"
-      - key: HINDSIGHT_ENABLED
-        value: "true"
-      - key: HINDSIGHT_API_URL
-        value: https://api.hindsight.vectorize.io
-      - key: HINDSIGHT_API_KEY
-        sync: false
-      - key: LLM_PROVIDER
-        value: groq
-      - key: LLM_API_KEY
-        sync: false
-      - key: LLM_BASE_URL
-        value: https://api.groq.com/openai/v1
-      - key: LLM_MODEL
-        value: qwen/qwen3.8-27b
-      - key: ALLOW_DETERMINISTIC_FALLBACK
-        value: "false"
       - key: SEED_DEMO_DATA
         value: "false"
       - key: SIMULATED_CHANNEL_ENABLED
