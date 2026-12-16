@@ -434,7 +434,7 @@ def build_deterministic_decision(
     # Smart next question: avoid repeating already-known facts when memory is enabled!
     missing: list[str] = []
     if not effective_bhk:
-        missing.append("how many bedrooms (e.g., 2 BHK or 3 BHK)")
+        missing.append("preferred configuration (e.g., 2 BHK or 3 BHK)")
     if not effective_loc:
         missing.append("preferred area in Hyderabad")
     if not effective_budget:
