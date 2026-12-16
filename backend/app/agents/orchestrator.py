@@ -32,6 +32,7 @@ from app.services.handoff_service import create_handoff
 from app.services.lead_service import compute_qualification_score, record_requirement_change
 from app.services.llm.base import LLMProvider
 from app.services.llm.factory import build_llm_provider
+from app.services.outbound_service import enqueue_outbound_message
 from app.services.property_matching_service import format_inr, match_properties_for_lead
 
 
@@ -191,6 +192,15 @@ class AgentOrchestrator:
                 memory_used=False,
             )
             db.add(ack)
+            db.flush()
+            if conversation.channel == "whatsapp":
+                enqueue_outbound_message(
+                    db,
+                    message=ack,
+                    lead=lead,
+                    is_opt_out_ack=True,
+                    settings=self._settings,
+                )
             log_audit_event(
                 db,
                 organization_id=lead.organization_id,
@@ -503,6 +513,14 @@ class AgentOrchestrator:
             },
         )
         db.add(reply_msg)
+        db.flush()
+        if conversation.channel == "whatsapp":
+            enqueue_outbound_message(
+                db,
+                message=reply_msg,
+                lead=lead,
+                settings=self._settings,
+            )
         conversation.last_message_at = now
         lead.last_contacted_at = now
 

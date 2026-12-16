@@ -8,10 +8,11 @@ from typing import Protocol
 class OutboundSendResult:
     ok: bool
     channel: str
-    delivery_status: str  # delivered | queued | simulated | failed
+    delivery_status: str  # delivered | sent | queued | simulated | failed
     external_message_id: str | None = None
     error_message: str | None = None
     simulated: bool = False
+    retryable: bool = True
 
 
 class MessagingProvider(Protocol):

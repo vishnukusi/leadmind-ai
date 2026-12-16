@@ -15,6 +15,7 @@ from app.core.config import get_settings  # noqa: E402
 from app.core.database import get_session_factory  # noqa: E402
 from app.core.logging import configure_logging, get_logger  # noqa: E402
 from app.services.followup_service import process_due_followups  # noqa: E402
+from app.services.outbound_service import process_outbound_queue  # noqa: E402
 
 logger = get_logger("leadmind.worker")
 _shutdown = asyncio.Event()
@@ -44,9 +45,15 @@ async def run_worker() -> None:
     while not _shutdown.is_set():
         try:
             with factory() as db:
+                outbound_summary = await process_outbound_queue(db, settings=settings)
+                if outbound_summary["checked"] > 0 or outbound_summary["recovered"] > 0:
+                    logger.info(
+                        "Processed outbound WhatsApp outbox",
+                        extra={"extra_fields": outbound_summary},
+                    )
+            with factory() as db:
                 summary = await process_due_followups(db)
-                db.commit()
-                if summary["checked"] > 0:
+                if summary["checked"] > 0 or summary["recovered"] > 0:
                     logger.info("Processed due follow-ups", extra={"extra_fields": summary})
         except Exception as exc:
             logger.exception("Worker poll iteration failed", exc_info=exc)
