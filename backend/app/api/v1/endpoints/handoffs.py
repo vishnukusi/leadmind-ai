@@ -8,7 +8,7 @@ from sqlalchemy import desc, select
 
 from app.api.deps import CurrentUser, DBSession
 from app.core.exceptions import NotFoundError
-from app.models import Handoff, Lead, SalesExecutive
+from app.models import Conversation, Handoff, Lead, SalesExecutive
 from app.schemas.domain import HandoffCreate, HandoffOut, HandoffUpdate
 from app.services.audit_service import log_audit_event
 from app.services.handoff_service import create_handoff
@@ -57,6 +57,24 @@ def list_handoffs(
 @router.post("", response_model=HandoffOut, status_code=status.HTTP_201_CREATED)
 def create_manual_handoff(payload: HandoffCreate, user: CurrentUser, db: DBSession) -> HandoffOut:
     lead = get_lead_for_org(db, user.organization_id, payload.lead_id)
+    if payload.conversation_id is not None:
+        conv = db.scalar(
+            select(Conversation).where(
+                Conversation.organization_id == user.organization_id,
+                Conversation.id == payload.conversation_id,
+            )
+        )
+        if conv is None:
+            raise NotFoundError("Conversation")
+    if payload.assigned_exec_id is not None:
+        ex = db.scalar(
+            select(SalesExecutive).where(
+                SalesExecutive.organization_id == user.organization_id,
+                SalesExecutive.id == payload.assigned_exec_id,
+            )
+        )
+        if ex is None:
+            raise NotFoundError("Sales executive")
     h = create_handoff(
         db,
         lead=lead,

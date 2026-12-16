@@ -181,13 +181,13 @@ export default function HandoffsPage() {
                       {formatDateTime(selected.created_at)}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <select
                       value={selected.assigned_exec_id || ""}
                       onChange={(e) =>
                         updateSelected({ assigned_exec_id: e.target.value || null, status: "assigned" })
                       }
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                      className="max-w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                     >
                       <option value="">Assign executive...</option>
                       {execs.map((ex) => (

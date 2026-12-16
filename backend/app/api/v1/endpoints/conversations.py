@@ -58,7 +58,15 @@ def list_conversations(
     ).all()
     lead_ids = {r.lead_id for r in rows}
     leads = (
-        {ld.id: ld for ld in db.scalars(select(Lead).where(Lead.id.in_(lead_ids))).all()}
+        {
+            ld.id: ld
+            for ld in db.scalars(
+                select(Lead).where(
+                    Lead.organization_id == user.organization_id,
+                    Lead.id.in_(lead_ids),
+                )
+            ).all()
+        }
         if lead_ids
         else {}
     )

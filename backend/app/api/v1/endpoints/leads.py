@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 
-from app.api.deps import CurrentUser, DBSession
-from app.models import ConsentRecord, Lead, LeadSource, SalesExecutive
+from app.api.deps import CurrentUser, DBSession, require_roles
+from app.models import ConsentRecord, Lead, LeadSource, SalesExecutive, User
 from app.schemas.common import SalesExecOut
 from app.schemas.lead import (
     LeadCreate,
@@ -195,7 +196,11 @@ def update_lead(
 
 
 @router.delete("/{lead_id}", status_code=status.HTTP_200_OK)
-def archive_lead(lead_id: uuid.UUID, user: CurrentUser, db: DBSession) -> dict[str, object]:
+def archive_lead(
+    lead_id: uuid.UUID,
+    db: DBSession,
+    user: Annotated[User, Depends(require_roles("admin", "manager"))],
+) -> dict[str, object]:
     lead = lead_service.get_lead_for_org(db, user.organization_id, lead_id)
     lead_service.archive_lead(db, lead=lead, actor_user_id=user.id)
     db.commit()

@@ -8,7 +8,12 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.agents.prompts import SYSTEM_PROMPT, build_user_prompt
-from app.agents.safety import detect_opt_out, guard_outbound_reply, inspect_prospect_input
+from app.agents.safety import (
+    detect_opt_out,
+    find_ungrounded_property_claims,
+    guard_outbound_reply,
+    inspect_prospect_input,
+)
 from app.agents.tools import AgentDecisionSchema, build_deterministic_decision
 from app.core.config import Settings, get_settings
 from app.memory.service import MemoryService
@@ -19,6 +24,7 @@ from app.models import (
     Conversation,
     Lead,
     Message,
+    Property,
 )
 from app.services.audit_service import log_audit_event
 from app.services.followup_service import build_idempotency_key, create_followup_task
@@ -369,6 +375,13 @@ class AgentOrchestrator:
             ai_provider = "deterministic_fallback"
             ai_model = "rule_extractor_v1"
 
+        # Snapshot prior structured values BEFORE mutating lead so change notes remain accurate
+        prior_snapshot = {
+            "budget_max_inr": lead.budget_max_inr,
+            "preferred_location": lead.preferred_location,
+            "site_visit_interest": lead.site_visit_interest,
+        }
+
         if decision is None:
             decision = build_deterministic_decision(
                 lead=lead,
@@ -377,6 +390,7 @@ class AgentOrchestrator:
                 matches=pre_matches,
                 memory_enabled=memory_enabled,
                 injection_suspected=injection_suspected,
+                prior_snapshot=prior_snapshot,
             )
 
         # Step 6: Validate & apply structured requirement updates to PostgreSQL (preserving history!)
@@ -441,6 +455,7 @@ class AgentOrchestrator:
                 matches=matches,
                 memory_enabled=memory_enabled,
                 injection_suspected=injection_suspected,
+                prior_snapshot=prior_snapshot,
             )
 
         safe_reply, was_guarded = guard_outbound_reply(decision.reply)
@@ -448,6 +463,23 @@ class AgentOrchestrator:
             warnings.append(
                 "Outbound safety filter blocked an unauthorized pricing/availability commitment."
             )
+
+        if ai_mode == "llm":
+            catalogue_names = list(
+                db.scalars(
+                    select(Property.name).where(Property.organization_id == lead.organization_id)
+                ).all()
+            )
+            ungrounded = find_ungrounded_property_claims(safe_reply, catalogue_names)
+            if ungrounded:
+                warnings.append(
+                    f"LLM mentioned unverified property name(s) not in catalogue: {', '.join(ungrounded)}."
+                )
+                safe_reply = (
+                    f"{safe_reply}\n\n"
+                    "[Note: Mentioned property details not present in our verified demo catalogue "
+                    "must be confirmed by a human advisor before proceeding.]"
+                )
 
         reply_msg = Message(
             organization_id=lead.organization_id,
@@ -507,20 +539,31 @@ class AgentOrchestrator:
         should_escalate = decision.handoff.should_escalate or decision.confidence < 0.5
         if should_escalate:
             if decision.handoff.trigger_type == "site_visit_request":
-                appt_time = now + timedelta(days=2)
-                db.add(
-                    Appointment(
-                        organization_id=lead.organization_id,
-                        lead_id=lead.id,
-                        property_id=matches[0].property.id if matches else None,
-                        assigned_exec_id=lead.assigned_exec_id,
-                        title=f"Site visit request — {lead.full_name}",
-                        scheduled_for=appt_time,
-                        status="requested",
-                        channel="site_visit",
-                        notes=ext.site_visit_interest or cleaned[:240],
+                appt_notes = ext.site_visit_interest or cleaned[:240]
+                recent_dup_appt = db.scalar(
+                    select(Appointment).where(
+                        Appointment.organization_id == lead.organization_id,
+                        Appointment.lead_id == lead.id,
+                        Appointment.status == "requested",
+                        Appointment.notes == appt_notes,
+                        Appointment.created_at >= now - timedelta(minutes=10),
                     )
                 )
+                if recent_dup_appt is None:
+                    appt_time = now + timedelta(days=2)
+                    db.add(
+                        Appointment(
+                            organization_id=lead.organization_id,
+                            lead_id=lead.id,
+                            property_id=matches[0].property.id if matches else None,
+                            assigned_exec_id=lead.assigned_exec_id,
+                            title=f"Site visit request — {lead.full_name}",
+                            scheduled_for=appt_time,
+                            status="requested",
+                            channel="site_visit",
+                            notes=appt_notes,
+                        )
+                    )
                 if lead.status not in ("negotiation", "converted"):
                     lead.status = "visit_scheduled"
 

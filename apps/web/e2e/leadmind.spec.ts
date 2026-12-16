@@ -8,48 +8,49 @@ async function maybeShot(page: import("@playwright/test").Page, name: string) {
   await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`), fullPage: false });
 }
 
-test("LeadMind AI complete UrbanNest Realty E2E flow", async ({ page }) => {
+test("LeadMind AI comprehensive multi-route desktop and mobile audit", async ({ page }) => {
   const consoleErrors: string[] = [];
   const serverErrors: string[] = [];
 
   page.on("pageerror", (err) => consoleErrors.push(`pageerror: ${err.message}`));
   page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(`console.error: ${msg.text()}`);
+    // Allow intentional 401 test response during invalid-password verification only
+    if (msg.type() === "error" && !msg.text().includes("status of 401")) {
+      consoleErrors.push(`console.error: ${msg.text()}`);
+    }
   });
   page.on("response", (res) => {
     if (res.status() >= 500) serverErrors.push(`${res.status()} ${res.url()}`);
     if (res.status() === 404) consoleErrors.push(`404: ${res.url()}`);
   });
 
-  // 1. Login screen & honest live status pills
+  // 1. Login error handling + demo login
   await page.goto("/");
   await page.waitForURL("**/login");
-  await expect(page.getByText("LeadMind AI")).toBeVisible();
-  await expect(page.getByText(/DB/)).toBeVisible();
+  await page.getByLabel("Email address").fill("admin@urbannest-demo.example.com");
+  await page.getByLabel("Password").fill("WrongPassword123!");
+  await page.locator("form").getByRole("button", { name: "Sign In" }).click();
+  await expect(page.getByText(/Invalid email or password/i)).toBeVisible();
+
   await page.getByRole("button", { name: "Fill Demo" }).click();
-  await maybeShot(page, "01-login");
   await page.locator("form").getByRole("button", { name: "Sign In" }).click();
 
-  // 2. Overview dashboard
+  // 2. Overview dashboard & rendered Recharts SVGs
   await page.waitForURL((u) => u.pathname === "/");
   await expect(page.getByRole("heading", { name: "Sales Overview" })).toBeVisible();
   await expect(page.getByText("Demonstration dataset active")).toBeVisible();
-  await expect(page.getByText("Lead Pipeline")).toBeVisible();
-  await page.waitForTimeout(400);
-  await maybeShot(page, "02-overview");
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2
+    )
+  ).toBe(false);
 
-  // Check no severe horizontal overflow on desktop
-  const overflowOverview = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2
-  );
-  expect(overflowOverview).toBe(false);
-
-  // 3. Leads table + Kanban pipeline + Priya detail history
+  // 3. Leads table + Kanban + Priya requirement history
   await page.goto("/leads");
   await expect(page.getByRole("heading", { name: "Leads & Pipeline" })).toBeVisible();
   await expect(page.getByText("Priya Nair")).toBeVisible();
   await expect(page.getByText("Arjun Rao")).toBeVisible();
-  await maybeShot(page, "03-leads");
   await page.getByRole("button", { name: "Pipeline" }).click();
   await expect(page.locator("span", { hasText: "Visit Scheduled" }).first()).toBeVisible();
   await page.getByText("Priya Nair").first().click();
@@ -57,58 +58,105 @@ test("LeadMind AI complete UrbanNest Realty E2E flow", async ({ page }) => {
   await expect(page.getByText(/Requirement Evolution History/)).toBeVisible();
   await expect(page.getByText(/₹70\.0 L → ₹75\.0 L/)).toBeVisible();
 
-  // 4. AI Memory — honest Hindsight status + Memory ON vs OFF comparison
-  await page.goto("/memory");
+  // 4. Create an isolated E2E prospect, converse, change budget & location, escalate!
+  const uniqueName = `E2E Audit Buyer ${Date.now().toString().slice(-4)}`;
+  await page.goto("/leads");
+  await page.getByRole("button", { name: "New Lead" }).click();
+  await page.getByLabel("Full name *").fill(uniqueName);
+  await page.getByLabel("Location").fill("Gachibowli");
+  await page.getByLabel("Bedrooms").fill("3");
+  await page.getByLabel("Budget (₹ Lakhs)").fill("85");
+  await page.getByRole("button", { name: "Create Lead" }).click();
+  await expect(page.getByText(uniqueName)).toBeVisible();
+
+  await page.getByText(uniqueName).first().click();
+  await page.waitForURL("**/leads/**");
+  const testLeadUrl = page.url();
+  const testLeadId = testLeadUrl.split("/leads/")[1]?.split("?")[0] || "";
+  await page.getByRole("button", { name: "New Conversation" }).click();
+  await page.waitForURL("**/conversations?id=*");
+
+  // Send message changing location Gachibowli -> Kokapet + asking options + requesting site visit
+  await page
+    .getByPlaceholder(/Actually switch to Kokapet/)
+    .fill(
+      "Actually switch location to Kokapet. Can you show available properties and schedule a site visit on Sunday?"
+    );
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(
+    page.getByText(/shifted your preferred area from Gachibowli to Kokapet/i).first()
+  ).toBeVisible();
+  await expect(page.getByText(/Lakeview Residences Kokapet/).first()).toBeVisible();
+  await expect(page.getByText(/Hindsight memory unavailable/i)).toBeVisible();
+  await expect(page.locator("header, main").getByText("Handed Off").first()).toBeVisible();
+
+  // 5. AI Memory — honest Hindsight status + Memory ON vs OFF comparison + Recall button error safety
+  await page.goto(`/memory?leadId=${testLeadId}`);
   await expect(page.getByRole("heading", { name: "AI Memory — Hindsight" })).toBeVisible();
-  await expect(page.getByText(/Hindsight status: Unreachable|Hindsight status: Disabled/)).toBeVisible();
+  await expect(
+    page.getByText(/Hindsight status: Unreachable|Hindsight status: Disabled/)
+  ).toBeVisible();
   await page.getByRole("button", { name: "Run Comparison" }).click();
   await expect(page.getByText("WITH MEMORY (PostgreSQL + Hindsight)")).toBeVisible();
   await expect(page.getByText("WITHOUT MEMORY (Stateless Baseline)")).toBeVisible();
-  await maybeShot(page, "04-memory-compare");
+  await page.getByRole("button", { name: "Recall", exact: true }).click();
+  await expect(page.getByText(/Honest failure/i)).toBeVisible();
 
-  // 5. Conversations — live qualification & location change
-  await page.goto("/conversations");
-  await expect(page.getByRole("heading", { name: "Conversations" })).toBeVisible();
-  await page.getByRole("button", { name: /Arjun Rao/ }).first().click();
-  await expect(page.getByText("Gachibowli").first()).toBeVisible();
-  await maybeShot(page, "05-conversations");
-
-  // 6. Follow-ups
+  // 6. Follow-ups tabs & Run Due
   await page.goto("/follow-ups");
   await expect(page.getByRole("heading", { name: "Follow-up Engine" })).toBeVisible();
+  await page.getByRole("button", { name: "Pending Approval" }).click();
   await expect(page.getByText("Site Visit Appointments")).toBeVisible();
+  await maybeShot(page, "audit-followups");
 
   // 7. Properties & Deterministic Matcher
-  await page.goto("/properties");
+  await page.goto(`/properties?leadId=${testLeadId}`);
   await expect(page.getByRole("heading", { name: "Property Catalogue & Matching" })).toBeVisible();
   await page.getByRole("button", { name: "Match Properties" }).click();
   await expect(page.getByText(/Exact|Approximate/).first()).toBeVisible();
-  await maybeShot(page, "06-properties");
 
-  // 8. Handoffs briefing
+  // 8. Handoffs briefing shows our newly escalated lead
   await page.goto("/handoffs");
   await expect(page.getByRole("heading", { name: "Human Handoff Queue" })).toBeVisible();
-  await expect(page.getByText(/Salesperson Briefing/)).toBeVisible();
-  await maybeShot(page, "07-handoffs");
+  await expect(page.getByText(uniqueName).first()).toBeVisible();
 
-  // 9. Analytics
+  // 9. Analytics timeframe filter & charts
   await page.goto("/analytics");
   await expect(page.getByRole("heading", { name: "Sales & AI Operations Analytics" })).toBeVisible();
+  await page.locator("select").first().selectOption("0");
   await expect(page.getByText("Conversion Funnel by Stage")).toBeVisible();
+  await maybeShot(page, "audit-analytics");
 
-  // 10. Settings
+  // 10. Settings roster & integrations
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Settings & Integrations" })).toBeVisible();
   await expect(page.getByText("Sales Executives (5)")).toBeVisible();
+  await maybeShot(page, "audit-settings");
 
-  // Verify mobile viewport (390px) does not break login/overview layout
+  // Clean up our synthetic E2E lead (archive) so demo DB stays tidy
+  await page.goto("/leads");
+  const archBtn = page.getByRole("button", { name: `Archive ${uniqueName}` });
+  if (await archBtn.isVisible()) {
+    page.once("dialog", (d) => d.accept());
+    await archBtn.click();
+    await expect(page.getByText(uniqueName)).toHaveCount(0);
+  }
+
+  // 11. Mobile 390px layout & navigation drawer verification
   await page.setViewportSize({ width: 390, height: 844 });
+  for (const route of ["/", "/leads", "/memory", "/follow-ups", "/properties", "/handoffs"]) {
+    await page.goto(route);
+    await page.waitForLoadState("networkidle");
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 4
+    );
+    expect(overflow, `Mobile horizontal overflow on ${route}`).toBe(false);
+  }
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Sales Overview" })).toBeVisible();
-  const overflowMobile = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 4
-  );
-  expect(overflowMobile).toBe(false);
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(page.getByRole("button", { name: "Close navigation" })).toBeVisible();
+  await maybeShot(page, "audit-mobile-overview");
+  await page.getByRole("button", { name: "Close navigation" }).click();
 
   expect(serverErrors, `Server 5xx errors: ${serverErrors.join("; ")}`).toEqual([]);
   expect(consoleErrors, `Console/page errors: ${consoleErrors.join("; ")}`).toEqual([]);

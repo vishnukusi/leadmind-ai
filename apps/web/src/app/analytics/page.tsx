@@ -104,7 +104,7 @@ export default function AnalyticsPage() {
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="stage" width={110} tick={{ fontSize: 11 }} />
+                    <YAxis type="category" dataKey="stage" width={125} tick={{ fontSize: 11 }} />
                     <Tooltip />
                     <Bar
                       dataKey="count"

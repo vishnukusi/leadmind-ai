@@ -49,3 +49,23 @@ def guard_outbound_reply(reply_text: str) -> tuple[str, bool]:
                 True,
             )
     return reply_text, False
+
+
+_MENTIONED_PROJECT_RE = re.compile(
+    r"\bUrbanNest\s+(?:[A-Z][a-zA-Z0-9]+\s*){1,4}",
+)
+
+
+def find_ungrounded_property_claims(reply_text: str, catalogue_names: list[str]) -> list[str]:
+    """Flag any ``UrbanNest <Project Name>`` claims not backed by verified catalogue rows."""
+    known = [n.lower() for n in catalogue_names if n]
+    flagged: list[str] = []
+    for match in _MENTIONED_PROJECT_RE.findall(reply_text):
+        phrase = match.strip().rstrip(".,:;!?")
+        lower_p = phrase.lower()
+        # Skip generic company brand references
+        if lower_p.startswith("urbannest realty") or lower_p.startswith("urbannest demo"):
+            continue
+        if not any(lower_p in k or k in lower_p for k in known):
+            flagged.append(phrase)
+    return flagged

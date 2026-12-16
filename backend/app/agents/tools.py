@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models import Lead
 from app.services.property_matching_service import RankedPropertyMatch, format_inr
@@ -20,6 +20,16 @@ class ExtractedRequirements(BaseModel):
     connectivity_preferences: str | None = Field(default=None, max_length=300)
     preferred_channel: Literal["whatsapp", "phone", "email", "simulated", "web_chat"] | None = None
     site_visit_interest: str | None = Field(default=None, max_length=160)
+
+    @model_validator(mode="after")
+    def _validate_budget_range(self) -> ExtractedRequirements:
+        if (
+            self.budget_min_inr is not None
+            and self.budget_max_inr is not None
+            and self.budget_min_inr > self.budget_max_inr
+        ):
+            raise ValueError("budget_min_inr cannot exceed budget_max_inr.")
+        return self
 
 
 class FollowupSuggestion(BaseModel):
@@ -185,6 +195,7 @@ def build_deterministic_decision(
     matches: list[RankedPropertyMatch],
     memory_enabled: bool,
     injection_suspected: bool,
+    prior_snapshot: dict[str, Any] | None = None,
 ) -> AgentDecisionSchema:
     """Clearly labeled deterministic fallback when LLM_API_KEY is absent."""
     lower = message.lower()
@@ -226,27 +237,33 @@ def build_deterministic_decision(
     changed_notes: list[str] = []
 
     if memory_enabled:
-        if (
-            extracted.budget_max_inr
-            and lead.budget_max_inr
-            and extracted.budget_max_inr != lead.budget_max_inr
-        ):
+        prev_budget = (
+            prior_snapshot.get("budget_max_inr")
+            if prior_snapshot is not None
+            else lead.budget_max_inr
+        )
+        prev_loc = (
+            prior_snapshot.get("preferred_location")
+            if prior_snapshot is not None
+            else lead.preferred_location
+        )
+        if extracted.budget_max_inr and prev_budget and extracted.budget_max_inr != prev_budget:
             changed_notes.append(
-                f"updated your budget from {format_inr(lead.budget_max_inr)} to {format_inr(extracted.budget_max_inr)}"
+                f"updated your budget from {format_inr(prev_budget)} to {format_inr(extracted.budget_max_inr)}"
             )
             facts.append(
-                f"Budget revised from {format_inr(lead.budget_max_inr)} to {format_inr(extracted.budget_max_inr)}."
+                f"Budget revised from {format_inr(prev_budget)} to {format_inr(extracted.budget_max_inr)}."
             )
         if (
             extracted.preferred_location
-            and lead.preferred_location
-            and extracted.preferred_location.lower() != lead.preferred_location.lower()
+            and prev_loc
+            and extracted.preferred_location.lower() != prev_loc.lower()
         ):
             changed_notes.append(
-                f"shifted your preferred area from {lead.preferred_location} to {extracted.preferred_location}"
+                f"shifted your preferred area from {prev_loc} to {extracted.preferred_location}"
             )
             facts.append(
-                f"Preferred location changed from {lead.preferred_location} to {extracted.preferred_location}."
+                f"Preferred location changed from {prev_loc} to {extracted.preferred_location}."
             )
         if extracted.site_visit_interest and "postponed" in extracted.site_visit_interest.lower():
             changed_notes.append(f"noted your visit update ({extracted.site_visit_interest})")
@@ -418,7 +435,7 @@ def build_deterministic_decision(
             followup = FollowupSuggestion(
                 should_create=True,
                 task_type="visit_confirmation",
-                title=f"Confirm site visit ({extracted.site_visit_interest}) — {lead.full_name}",
+                title=f"Confirm site visit — {lead.full_name}",
                 reason=f"Prospect mentioned visit scheduling: {extracted.site_visit_interest}.",
                 delay_hours=12,
                 priority="high",

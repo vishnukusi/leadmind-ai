@@ -2,12 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 
 import httpx
 
 from app.core.config import Settings
 from app.services.llm.base import LLMResponse
+
+_KEY_LEAK_RE = re.compile(r"(gsk_[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|Bearer\s+\S+)")
+
+
+def _redact_secret(text: str, api_key: str) -> str:
+    redacted = text.replace(api_key, "[REDACTED]") if api_key else text
+    return _KEY_LEAK_RE.sub("[REDACTED]", redacted)
 
 
 def _strip_json_fences(text: str) -> str:
@@ -83,7 +91,7 @@ class OpenAICompatibleProvider:
                         provider=self.provider_name,
                         model=self.model_name,
                         latency_ms=int((time.perf_counter() - started) * 1000),
-                        error_message=f"HTTP {resp.status_code}: {resp.text[:240]}",
+                        error_message=f"HTTP {resp.status_code}: {_redact_secret(resp.text[:240], self._api_key)}",
                     )
                 data = resp.json()
                 choice = (data.get("choices") or [{}])[0]

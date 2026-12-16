@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-import { apiFetch, getStoredToken, setStoredToken } from "@/lib/api";
+import { ApiError, apiFetch, getStoredToken, setStoredToken } from "@/lib/api";
 import type { Organization, SystemHealth, User } from "@/lib/types";
 
 interface AuthContextValue {
@@ -23,6 +23,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unauthenticated, setUnauthenticated] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -48,27 +49,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     async function bootstrap() {
-      await refreshHealth();
       const token = getStoredToken();
       if (!token) {
-        if (active) setLoading(false);
+        await refreshHealth();
+        if (active) {
+          setUnauthenticated(true);
+          setLoading(false);
+        }
         return;
       }
-      try {
-        const me = await apiFetch<{ user: User; organization: Organization }>("/api/v1/auth/me");
-        if (active) {
-          setUser(me.user);
-          setOrganization(me.organization);
-        }
-      } catch {
-        setStoredToken(null);
-        if (active) {
-          setUser(null);
-          setOrganization(null);
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
+      const mePromise = apiFetch<{ user: User; organization: Organization }>("/api/v1/auth/me")
+        .then((me) => {
+          if (active) {
+            setUser(me.user);
+            setOrganization(me.organization);
+            setUnauthenticated(false);
+          }
+        })
+        .catch((err) => {
+          if (err instanceof ApiError && err.status === 401) {
+            setStoredToken(null);
+            if (active) {
+              setUser(null);
+              setOrganization(null);
+              setUnauthenticated(true);
+            }
+          }
+        });
+      await Promise.all([refreshHealth(), mePromise]);
+      if (active) setLoading(false);
     }
     bootstrap();
     const interval = setInterval(refreshHealth, 30000);
@@ -79,15 +88,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshHealth]);
 
   useEffect(() => {
-    if (!loading && !user && pathname !== "/login") {
+    if (!loading && unauthenticated && !user && pathname !== "/login") {
       router.replace("/login");
     }
-  }, [loading, user, pathname, router]);
+  }, [loading, unauthenticated, user, pathname, router]);
 
   const setSession = useCallback((token: string, nextUser: User, nextOrg: Organization) => {
     setStoredToken(token);
     setUser(nextUser);
     setOrganization(nextOrg);
+    setUnauthenticated(false);
   }, []);
 
   const logout = useCallback(async () => {
@@ -99,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setStoredToken(null);
     setUser(null);
     setOrganization(null);
+    setUnauthenticated(true);
     router.replace("/login");
   }, [router]);
 

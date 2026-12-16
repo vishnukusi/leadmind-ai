@@ -7,7 +7,8 @@ from fastapi import APIRouter, Query, status
 from sqlalchemy import asc, select
 
 from app.api.deps import CurrentUser, DBSession
-from app.models import Appointment, FollowupTask, Lead, SalesExecutive
+from app.core.exceptions import NotFoundError
+from app.models import Appointment, Conversation, FollowupTask, Lead, Property, SalesExecutive
 from app.schemas.domain import (
     AppointmentCreate,
     AppointmentOut,
@@ -89,6 +90,24 @@ def list_followups(
 @router.post("", response_model=FollowupOut, status_code=status.HTTP_201_CREATED)
 def create_followup(payload: FollowupCreate, user: CurrentUser, db: DBSession) -> FollowupOut:
     lead = get_lead_for_org(db, user.organization_id, payload.lead_id)
+    if payload.assigned_exec_id is not None:
+        ex = db.scalar(
+            select(SalesExecutive).where(
+                SalesExecutive.organization_id == user.organization_id,
+                SalesExecutive.id == payload.assigned_exec_id,
+            )
+        )
+        if ex is None:
+            raise NotFoundError("Sales executive")
+    if payload.conversation_id is not None:
+        conv = db.scalar(
+            select(Conversation).where(
+                Conversation.organization_id == user.organization_id,
+                Conversation.id == payload.conversation_id,
+            )
+        )
+        if conv is None:
+            raise NotFoundError("Conversation")
     task, _ = followup_service.create_followup_task(
         db,
         organization_id=user.organization_id,
@@ -156,6 +175,24 @@ def create_appointment(
     payload: AppointmentCreate, user: CurrentUser, db: DBSession
 ) -> AppointmentOut:
     lead = get_lead_for_org(db, user.organization_id, payload.lead_id)
+    if payload.property_id is not None:
+        prop = db.scalar(
+            select(Property).where(
+                Property.organization_id == user.organization_id,
+                Property.id == payload.property_id,
+            )
+        )
+        if prop is None:
+            raise NotFoundError("Property")
+    if payload.assigned_exec_id is not None:
+        ex = db.scalar(
+            select(SalesExecutive).where(
+                SalesExecutive.organization_id == user.organization_id,
+                SalesExecutive.id == payload.assigned_exec_id,
+            )
+        )
+        if ex is None:
+            raise NotFoundError("Sales executive")
     sched = (
         payload.scheduled_for
         if payload.scheduled_for.tzinfo

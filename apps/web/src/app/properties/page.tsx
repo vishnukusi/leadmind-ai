@@ -134,11 +134,11 @@ function PropertiesWorkspace() {
               Explains exact vs approximate matches and exact INR budget deltas.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <select
               value={selectedLeadId}
               onChange={(e) => setSelectedLeadId(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm"
+              className="w-full max-w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm sm:w-auto"
             >
               {leads.map((l) => (
                 <option key={l.id} value={l.id}>

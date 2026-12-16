@@ -153,6 +153,8 @@ function MemoryWorkspace() {
           : `Retain reported status '${res.status}': ${res.error_message || "unavailable"}`
       );
       await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Retain operation failed.");
     } finally {
       setBusyAction(null);
     }
@@ -161,6 +163,7 @@ function MemoryWorkspace() {
   async function runRecall() {
     if (!selectedLeadId) return;
     setBusyAction("recall");
+    setError(null);
     try {
       const res = await apiFetch<{
         ok: boolean;
@@ -179,6 +182,8 @@ function MemoryWorkspace() {
           : `Honest failure (${res.status}): ${res.error_message || "Hindsight unreachable."}`
       );
       await loadTimeline(selectedLeadId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Recall operation failed.");
     } finally {
       setBusyAction(null);
     }
@@ -187,6 +192,7 @@ function MemoryWorkspace() {
   async function runReflect() {
     if (!selectedLeadId) return;
     setBusyAction("reflect");
+    setError(null);
     try {
       const res = await apiFetch<{
         ok: boolean;
@@ -203,6 +209,8 @@ function MemoryWorkspace() {
           : `Honest failure (${res.status}): ${res.error_message || "Hindsight unreachable."}`
       );
       await loadTimeline(selectedLeadId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reflect operation failed.");
     } finally {
       setBusyAction(null);
     }
@@ -212,6 +220,7 @@ function MemoryWorkspace() {
     e.preventDefault();
     if (!selectedLeadId || !correctionText.trim()) return;
     setBusyAction("correct");
+    setError(null);
     try {
       await apiFetch(`/api/v1/memory/leads/${selectedLeadId}/corrections`, {
         method: "POST",
@@ -219,6 +228,8 @@ function MemoryWorkspace() {
       });
       setCorrectionText("");
       await loadTimeline(selectedLeadId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Correction failed.");
     } finally {
       setBusyAction(null);
     }
@@ -228,6 +239,7 @@ function MemoryWorkspace() {
     e.preventDefault();
     if (!selectedLeadId || !compareMsg.trim()) return;
     setBusyAction("compare");
+    setError(null);
     try {
       const res = await apiFetch<CompareResult>(
         `/api/v1/conversations/leads/${selectedLeadId}/compare`,
@@ -238,6 +250,8 @@ function MemoryWorkspace() {
       );
       setCompareRes(res);
       await loadTimeline(selectedLeadId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Memory comparison failed.");
     } finally {
       setBusyAction(null);
     }
@@ -265,11 +279,11 @@ function MemoryWorkspace() {
         title="AI Memory — Hindsight"
         description="Per-tenant, per-prospect memory banks using official hindsight-client (retain, recall, reflect)."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               value={selectedLeadId}
               onChange={(e) => setSelectedLeadId(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-800"
+              className="max-w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-800"
             >
               {leads.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -311,13 +325,13 @@ function MemoryWorkspace() {
             ) : null}
           </div>
           {timeline ? (
-            <code className="rounded bg-white/80 px-2 py-0.5 text-[11px] text-slate-700 border border-slate-200">
+            <code className="max-w-full break-all rounded border border-slate-200 bg-white/80 px-2 py-0.5 text-[11px] text-slate-700">
               bank_id: {timeline.bank_id}
             </code>
           ) : null}
         </div>
         {health?.hindsight.status !== "connected" ? (
-          <p className="mt-1.5 text-xs text-amber-900">
+          <p className="mt-1.5 break-words text-xs text-amber-900">
             {health?.hindsight.detail || "No live Hindsight instance reachable."}{" "}
             LeadMind AI never fabricates Hindsight recalls — configure{" "}
             <code className="font-mono">HINDSIGHT_API_URL</code> /{" "}

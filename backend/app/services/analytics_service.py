@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -69,14 +69,18 @@ def compute_dashboard_analytics(
         )
         pipeline_counts.append({"status": st, "count": c})
 
-    # Lead sources
+    # Lead sources (conditions in LEFT JOIN ON clause preserve zero-count sources accurately)
+    join_cond = [
+        Lead.source_id == LeadSource.id,
+        Lead.organization_id == organization_id,
+        Lead.archived_at.is_(None),
+    ]
+    if cutoff:
+        join_cond.append(Lead.created_at >= cutoff)
     src_rows = db.execute(
         select(LeadSource.name, func.count(Lead.id))
-        .join(Lead, Lead.source_id == LeadSource.id, isouter=True)
-        .where(
-            LeadSource.organization_id == organization_id,
-            *((Lead.archived_at.is_(None),) if True else ()),
-        )
+        .outerjoin(Lead, and_(*join_cond))
+        .where(LeadSource.organization_id == organization_id)
         .group_by(LeadSource.name)
     ).all()
     sources = [{"source": name, "count": int(count)} for name, count in src_rows]
