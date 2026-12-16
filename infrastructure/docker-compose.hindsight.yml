@@ -1,0 +1,45 @@
+# Optional self-hosted Hindsight stack backed by Groq for LLM fact extraction & reflection.
+# Start with: docker compose -f infrastructure/docker-compose.hindsight.yml up -d
+# Note: Full Hindsight image bundles local embedding/reranker models (~1.5-2 GB RAM recommended).
+
+services:
+  hindsight-db:
+    image: pgvector/pgvector:pg16
+    container_name: leadmind-hindsight-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${HINDSIGHT_PG_USER:-hindsight}
+      POSTGRES_PASSWORD: ${HINDSIGHT_PG_PASSWORD:-hindsight_dev_password_change_me}
+      POSTGRES_DB: ${HINDSIGHT_PG_DB:-hindsight}
+    volumes:
+      - hindsight_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${HINDSIGHT_PG_USER:-hindsight} -d ${HINDSIGHT_PG_DB:-hindsight}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hindsight:
+    image: ghcr.io/vectorize-io/hindsight:latest
+    container_name: leadmind-hindsight
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+      - "9999:9999"
+    environment:
+      HINDSIGHT_API_LLM_PROVIDER: ${HINDSIGHT_LLM_PROVIDER:-groq}
+      HINDSIGHT_API_LLM_API_KEY: ${LLM_API_KEY:?Set LLM_API_KEY in your environment}
+      HINDSIGHT_API_LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
+      HINDSIGHT_API_DATABASE_URL: postgresql://${HINDSIGHT_PG_USER:-hindsight}:${HINDSIGHT_PG_PASSWORD:-hindsight_dev_password_change_me}@hindsight-db:5432/${HINDSIGHT_PG_DB:-hindsight}
+    depends_on:
+      hindsight-db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+
+volumes:
+  hindsight_pgdata:
