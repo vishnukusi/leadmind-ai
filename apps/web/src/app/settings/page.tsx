@@ -19,7 +19,7 @@ import type { SalesExec } from "@/lib/types";
 import { humanize } from "@/lib/utils";
 
 interface SettingsSummary {
-  organization: { name: string; city: string; country: string; is_demo: boolean };
+  organization: { name: string; slug: string; city: string; country: string; is_demo: boolean };
   policy: {
     followup_min_hours_between_contacts: number;
     followup_max_per_week: number;
@@ -144,6 +144,18 @@ export default function SettingsPage() {
                       ? "Enabled (offline/dev fallback allowed)"
                       : "Disabled (strict live LLM mode)"}
                   </strong>
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-800">Workspace Identifier</span>
+                  <code className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 border border-slate-200">
+                    {summary.organization.slug}
+                  </code>
+                </div>
+                <p className="mt-1 text-slate-500">
+                  Use this workspace slug when signing in to isolate accounts per organization.
                 </p>
               </div>
 

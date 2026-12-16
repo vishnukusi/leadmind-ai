@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import or_, select
 
-from app.api.deps import CurrentUser, DBSession, require_roles
+from app.api.deps import CurrentOrg, CurrentUser, DBSession, require_roles
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models import Property, User
 from app.schemas.domain import PropertyCreate, PropertyMatchOut, PropertyOut
@@ -53,6 +53,7 @@ def list_properties(
 def create_property(
     payload: PropertyCreate,
     db: DBSession,
+    org: CurrentOrg,
     user: Annotated[User, Depends(require_roles("admin", "manager"))],
 ) -> PropertyOut:
     existing = db.scalar(
@@ -65,6 +66,8 @@ def create_property(
         raise ConflictError("A property with this code already exists.")
     if payload.price_max_inr < payload.price_min_inr:
         raise ConflictError("price_max_inr must be greater than or equal to price_min_inr.")
+    # Only demo workspaces managed by an admin may explicitly flag a record as demo data.
+    allow_demo_flag = bool(payload.is_demo_data and org.is_demo and user.role == "admin")
     prop = Property(
         organization_id=user.organization_id,
         code=payload.code.strip().upper(),
@@ -85,7 +88,7 @@ def create_property(
         availability_status=payload.availability_status,
         description=payload.description,
         source_label=payload.source_label,
-        is_demo_data=True,
+        is_demo_data=allow_demo_flag,
     )
     db.add(prop)
     db.commit()

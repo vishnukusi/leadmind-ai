@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import select
 
 from app.api.deps import AppSettings, CurrentOrg, CurrentUser, DBSession
-from app.core.exceptions import ConflictError, UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import (
     AUTH_COOKIE_NAME,
     CSRF_COOKIE_NAME,
@@ -20,6 +20,7 @@ from app.schemas.common import AuthResponse, LoginRequest, OrganizationOut, Regi
 from app.services.audit_service import log_audit_event
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+_DUMMY_PASSWORD_HASH = hash_password("timing-safe-dummy-password-not-usable-0123456789")
 
 
 def _set_auth_cookies(response: Response, token: str, settings) -> None:
@@ -58,13 +59,24 @@ def login(
     db: DBSession,
     settings: AppSettings,
 ) -> AuthResponse:
+    org_slug = payload.organization_slug.lower().strip()
     email_norm = payload.email.lower().strip()
-    user = db.scalar(select(User).where(User.email == email_norm, User.is_active.is_(True)))
-    if user is None or not verify_password(payload.password, user.password_hash):
-        raise UnauthorizedError("Invalid email or password.")
-    org = db.get(Organization, user.organization_id)
+    org = db.scalar(select(Organization).where(Organization.slug == org_slug))
     if org is None:
-        raise UnauthorizedError("Organization not found.")
+        # Equalize timing to avoid leaking whether a workspace slug exists.
+        verify_password(payload.password, _DUMMY_PASSWORD_HASH)
+        raise UnauthorizedError("Invalid workspace, email, or password.")
+    user = db.scalar(
+        select(User).where(
+            User.organization_id == org.id,
+            User.email == email_norm,
+            User.is_active.is_(True),
+        )
+    )
+    if user is None or not verify_password(payload.password, user.password_hash):
+        if user is None:
+            verify_password(payload.password, _DUMMY_PASSWORD_HASH)
+        raise UnauthorizedError("Invalid workspace, email, or password.")
 
     token, expires_at = create_access_token(
         subject=str(user.id),
@@ -98,10 +110,12 @@ def register(
     db: DBSession,
     settings: AppSettings,
 ) -> AuthResponse:
+    if not settings.allow_public_registration:
+        raise ForbiddenError(
+            "Public workspace registration is disabled on this deployment. "
+            "Contact your administrator for an account."
+        )
     email_norm = payload.email.lower().strip()
-    if db.scalar(select(User).where(User.email == email_norm)) is not None:
-        raise ConflictError("An account with this email already exists.")
-
     slug_base = _slugify(payload.organization_name)
     slug = slug_base
     suffix = 1
@@ -183,9 +197,19 @@ def register(
 
 
 @router.post("/logout")
-def logout(response: Response) -> dict[str, bool]:
-    response.delete_cookie(AUTH_COOKIE_NAME, path="/")
-    response.delete_cookie(CSRF_COOKIE_NAME, path="/")
+def logout(response: Response, settings: AppSettings) -> dict[str, bool]:
+    response.delete_cookie(
+        AUTH_COOKIE_NAME,
+        path="/",
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+    )
+    response.delete_cookie(
+        CSRF_COOKIE_NAME,
+        path="/",
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+    )
     return {"ok": True}
 
 

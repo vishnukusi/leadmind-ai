@@ -229,14 +229,16 @@ function PropertiesWorkspace() {
               </div>
               <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[10px] text-slate-400">
                 <span>Possession: {p.possession_date || "Verify"}</span>
-                <span>Demo · Verified {formatDateTime(p.last_verified_at)}</span>
+                <span>
+                  {p.is_demo_data ? "Demo · " : ""}Verified {formatDateTime(p.last_verified_at)}
+                </span>
               </div>
             </Card>
           ))}
         </div>
       )}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Add Demo Property">
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Add Property">
         <form onSubmit={handleCreate} className="space-y-3.5">
           <div className="grid grid-cols-2 gap-3">
             <InputField
