@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import JSON, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -13,6 +13,12 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class Appointment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "appointments"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "lead_id"],
+            ["leads.organization_id", "leads.id"],
+            ondelete="CASCADE",
+            name="fk_appt_org_lead",
+        ),
         Index("ix_appt_org_sched", "organization_id", "scheduled_for"),
         Index("ix_appt_lead", "lead_id"),
     )
@@ -42,6 +48,12 @@ class Appointment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 class Handoff(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "handoffs"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "lead_id"],
+            ["leads.organization_id", "leads.id"],
+            ondelete="CASCADE",
+            name="fk_handoff_org_lead",
+        ),
         Index("ix_handoff_org_status_prio", "organization_id", "status", "priority"),
         Index("ix_handoff_lead", "lead_id"),
     )

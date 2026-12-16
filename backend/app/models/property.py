@@ -17,6 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +28,7 @@ class Property(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "properties"
     __table_args__ = (
         UniqueConstraint("organization_id", "code", name="uq_property_org_code"),
+        UniqueConstraint("organization_id", "id", name="uq_property_org_id"),
         Index("ix_properties_org_loc_bhk", "organization_id", "location", "bedrooms"),
     )
 
@@ -38,9 +40,7 @@ class Property(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     code: Mapped[str] = mapped_column(String(40), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
-    developer: Mapped[str] = mapped_column(
-        String(160), default="UrbanNest Demo Developments", nullable=False
-    )
+    developer: Mapped[str] = mapped_column(String(160), default="Owner / Direct", nullable=False)
     location: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     micro_market: Mapped[str | None] = mapped_column(String(120), nullable=True)
     property_type: Mapped[str] = mapped_column(String(60), default="apartment", nullable=False)
@@ -57,10 +57,10 @@ class Property(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         String(40), default="available", nullable=False
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    source_label: Mapped[str] = mapped_column(
-        String(120), default="Fictional UrbanNest Demo Catalogue", nullable=False
+    source_label: Mapped[str] = mapped_column(String(120), default="Manual Entry", nullable=False)
+    is_demo_data: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
     )
-    is_demo_data: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_verified_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
