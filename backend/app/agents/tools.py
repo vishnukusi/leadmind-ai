@@ -41,12 +41,47 @@ class FollowupSuggestion(BaseModel):
     priority: Literal["low", "medium", "high", "urgent"] = "medium"
     suggested_message: str | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_unused_nulls(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            if cleaned.get("task_type") is None:
+                cleaned["task_type"] = "follow_up_message"
+            if cleaned.get("title") is None:
+                cleaned["title"] = ""
+            if cleaned.get("reason") is None:
+                cleaned["reason"] = ""
+            if cleaned.get("priority") is None:
+                cleaned["priority"] = "medium"
+            dh = cleaned.get("delay_hours")
+            if dh is None or (isinstance(dh, (int, float)) and dh < 1):
+                cleaned["delay_hours"] = 24
+            elif isinstance(dh, (int, float)) and dh > 336:
+                cleaned["delay_hours"] = 336
+            return cleaned
+        return data
+
 
 class HandoffSuggestion(BaseModel):
     should_escalate: bool = False
     trigger_type: str = "site_visit_request"
     trigger_reason: str = Field(default="", max_length=600)
     priority: Literal["low", "medium", "high", "urgent"] = "high"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_unused_nulls(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            if cleaned.get("trigger_type") is None:
+                cleaned["trigger_type"] = "site_visit_request"
+            if cleaned.get("trigger_reason") is None:
+                cleaned["trigger_reason"] = ""
+            if cleaned.get("priority") is None:
+                cleaned["priority"] = "high"
+            return cleaned
+        return data
 
 
 class AgentDecisionSchema(BaseModel):

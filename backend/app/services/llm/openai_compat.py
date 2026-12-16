@@ -11,6 +11,24 @@ from app.core.config import Settings
 from app.services.llm.base import LLMResponse
 
 _KEY_LEAK_RE = re.compile(r"(gsk_[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|Bearer\s+\S+)")
+_TRY_AGAIN_RE = re.compile(r"try again in\s+(\d+(?:\.\d+)?)\s*(ms|s)\b", re.IGNORECASE)
+
+
+def _parse_retry_after_seconds(resp: httpx.Response, attempt: int, max_wait: float = 12.0) -> float:
+    header = resp.headers.get("retry-after")
+    if header:
+        try:
+            return min(max(float(header.strip()), 0.1), max_wait)
+        except ValueError:
+            pass
+    if resp.status_code == 429:
+        match = _TRY_AGAIN_RE.search(resp.text or "")
+        if match:
+            value = float(match.group(1))
+            if match.group(2).lower() == "ms":
+                value /= 1000.0
+            return min(max(value + 0.35, 0.25), max_wait)
+    return min(0.5 * (2**attempt), max_wait)
 
 
 def _redact_secret(text: str, api_key: str) -> str:
@@ -83,7 +101,7 @@ class OpenAICompatibleProvider:
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     resp = await client.post(url, json=payload, headers=headers)
                 if resp.status_code in (429, 500, 502, 503, 504) and attempt < self._max_retries:
-                    await asyncio.sleep(0.5 * (2**attempt))
+                    await asyncio.sleep(_parse_retry_after_seconds(resp, attempt))
                     continue
                 if resp.status_code >= 400:
                     return LLMResponse(
@@ -91,7 +109,7 @@ class OpenAICompatibleProvider:
                         provider=self.provider_name,
                         model=self.model_name,
                         latency_ms=int((time.perf_counter() - started) * 1000),
-                        error_message=f"HTTP {resp.status_code}: {_redact_secret(resp.text[:240], self._api_key)}",
+                        error_message=f"HTTP {resp.status_code}: {_redact_secret(resp.text[:300], self._api_key)}",
                     )
                 data = resp.json()
                 choice = (data.get("choices") or [{}])[0]

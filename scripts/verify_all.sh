@@ -8,7 +8,7 @@ echo "==> Backend lint & format"
 (cd backend && .venv/bin/ruff check app tests ../worker && .venv/bin/ruff format --check app tests ../worker)
 
 echo "==> Backend tests"
-(cd backend && .venv/bin/pytest -v --tb=short)
+(cd backend && .venv/bin/pytest -m "not live" -v --tb=short)
 
 echo "==> Worker syntax check"
 backend/.venv/bin/python -m py_compile worker/worker.py

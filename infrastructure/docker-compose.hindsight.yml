@@ -29,7 +29,7 @@ services:
     environment:
       HINDSIGHT_API_LLM_PROVIDER: ${HINDSIGHT_LLM_PROVIDER:-groq}
       HINDSIGHT_API_LLM_API_KEY: ${LLM_API_KEY:?Set LLM_API_KEY in your environment}
-      HINDSIGHT_API_LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
+      HINDSIGHT_API_LLM_MODEL: ${LLM_MODEL:-qwen/qwen3.8-27b}
       HINDSIGHT_API_DATABASE_URL: postgresql://${HINDSIGHT_PG_USER:-hindsight}:${HINDSIGHT_PG_PASSWORD:-hindsight_dev_password_change_me}@hindsight-db:5432/${HINDSIGHT_PG_DB:-hindsight}
     depends_on:
       hindsight-db:
