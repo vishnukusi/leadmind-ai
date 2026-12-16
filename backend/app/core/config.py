@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     hindsight_enabled: bool = True
     hindsight_api_url: str = "http://localhost:8888"
     hindsight_api_key: str = ""
-    hindsight_timeout_seconds: float = 15.0
+    hindsight_timeout_seconds: float = 45.0
     hindsight_recall_budget: Literal["low", "mid", "high"] = "mid"
     hindsight_reflect_budget: Literal["low", "mid", "high"] = "low"
 
@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["groq", "openai", "openai_compatible", "disabled"] = "groq"
     llm_api_key: str = ""
     llm_base_url: str = "https://api.groq.com/openai/v1"
-    llm_model: str = "llama-3.3-70b-versatile"
+    llm_model: str = "qwen/qwen3.8-27b"
     llm_timeout_seconds: float = 25.0
     llm_max_retries: int = 2
     allow_deterministic_fallback: bool = True

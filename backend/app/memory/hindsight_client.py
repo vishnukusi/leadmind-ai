@@ -18,6 +18,15 @@ from app.memory.base import (
 logger = get_logger(__name__)
 
 
+def _is_bank_not_found(exc: Exception) -> bool:
+    """Return True only when Hindsight specifically reports that a prospect's bank does not exist yet."""
+    status = getattr(exc, "status", None)
+    body = str(getattr(exc, "body", "") or exc).lower()
+    return (type(exc).__name__ == "NotFoundException" or status == 404) and (
+        "bank" in body and "not found" in body
+    )
+
+
 def _extract_attr_or_key(obj: Any, *names: str, default: Any = None) -> Any:
     for name in names:
         if isinstance(obj, dict) and name in obj:
@@ -251,6 +260,16 @@ class HindsightMemoryProvider:
                 items=items,
             )
         except Exception as exc:
+            if _is_bank_not_found(exc):
+                return MemoryOperationResult(
+                    ok=True,
+                    status="success",
+                    bank_id=bank_id,
+                    operation="recall",
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    items=[],
+                    raw={"bank_exists": False},
+                )
             return self._failure("recall", bank_id, started, exc)
         finally:
             await self._safe_close(client)
@@ -312,6 +331,17 @@ class HindsightMemoryProvider:
                 based_on=based_on,
             )
         except Exception as exc:
+            if _is_bank_not_found(exc):
+                return MemoryOperationResult(
+                    ok=True,
+                    status="success",
+                    bank_id=bank_id,
+                    operation="reflect",
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    reflection_text="",
+                    based_on=[],
+                    raw={"bank_exists": False},
+                )
             return self._failure("reflect", bank_id, started, exc)
         finally:
             await self._safe_close(client)
@@ -369,6 +399,16 @@ class HindsightMemoryProvider:
                 items=items,
             )
         except Exception as exc:
+            if _is_bank_not_found(exc):
+                return MemoryOperationResult(
+                    ok=True,
+                    status="success",
+                    bank_id=bank_id,
+                    operation="list",
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    items=[],
+                    raw={"bank_exists": False},
+                )
             return self._failure("list", bank_id, started, exc)
         finally:
             await self._safe_close(client)

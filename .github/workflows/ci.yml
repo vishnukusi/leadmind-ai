@@ -54,7 +54,7 @@ jobs:
           alembic downgrade base
           alembic upgrade head
       - name: Run Pytest suite
-        run: pytest -v --tb=short
+        run: pytest -m "not live" -v --tb=short
 
   frontend:
     name: Frontend (ESLint, TypeScript, Build)

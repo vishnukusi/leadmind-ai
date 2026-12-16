@@ -581,3 +581,115 @@ async def test_worker_retries_and_hindsight_sdk_contract_match(
         assert s2["failed"] == 1
         assert task_obj.status == "failed"
         assert task_obj.retry_count == 2
+
+
+@pytest.mark.asyncio
+async def test_llm_retry_after_and_schema_null_coercion() -> None:
+    import httpx
+
+    from app.agents.tools import FollowupSuggestion, HandoffSuggestion
+
+    # Coercion handles unused null/out-of-range fields returned by live Groq models
+    fs = FollowupSuggestion.model_validate(
+        {
+            "should_create": False,
+            "task_type": None,
+            "title": None,
+            "reason": None,
+            "delay_hours": 0,
+            "priority": None,
+        }
+    )
+    assert fs.task_type == "follow_up_message"
+    assert fs.title == ""
+    assert fs.delay_hours == 24
+    assert fs.priority == "medium"
+
+    fs_high = FollowupSuggestion.model_validate({"delay_hours": 999})
+    assert fs_high.delay_hours == 336
+
+    hs = HandoffSuggestion.model_validate(
+        {
+            "should_escalate": False,
+            "trigger_type": None,
+            "trigger_reason": None,
+            "priority": None,
+        }
+    )
+    assert hs.trigger_type == "site_visit_request"
+    assert hs.priority == "high"
+
+    # 429 retry honors Retry-After header and Groq body "try again in Xs"
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    r_header = httpx.Response(429, headers={"retry-after": "3.5"}, text="rate limited", request=req)
+    r_body = httpx.Response(
+        429,
+        text='{"error":{"message":"Rate limit reached. Please try again in 4.2s."}}',
+        request=req,
+    )
+    r_ok = httpx.Response(
+        200,
+        json={"model": "qwen/qwen3.8-27b", "choices": [{"message": {"content": '{"ok": true}'}}]},
+        request=req,
+    )
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    with (
+        patch("app.services.llm.openai_compat.httpx.AsyncClient") as mock_http,
+        patch("app.services.llm.openai_compat.asyncio.sleep", side_effect=fake_sleep),
+    ):
+        mock_http.return_value.__aenter__.return_value.post = AsyncMock(
+            side_effect=[r_header, r_body, r_ok]
+        )
+        cfg = Settings(
+            app_env="test",
+            llm_provider="groq",
+            llm_api_key="dummy-key-for-mock-test",
+            llm_max_retries=2,
+        )
+        res = await OpenAICompatibleProvider(cfg).complete_json(system_prompt="s", user_prompt="u")
+
+    assert res.ok is True
+    assert res.parsed_json == {"ok": True}
+    assert len(sleeps) == 2
+    assert sleeps[0] == pytest.approx(3.5, abs=0.01)
+    assert sleeps[1] == pytest.approx(4.55, abs=0.01)
+
+
+@pytest.mark.asyncio
+async def test_hindsight_bank_not_found_returns_empty_not_outage() -> None:
+    class FakeNotFound(Exception):
+        status = 404
+        body = '{"detail":"Bank \'org_a__lead_1\' not found"}'
+
+    class FakeWrongEndpoint404(Exception):
+        status = 404
+        body = '{"detail":"Not Found"}'
+
+    hs = HindsightMemoryProvider(
+        Settings(app_env="test", hindsight_enabled=True, hindsight_api_url="http://127.0.0.1:8888")
+    )
+    fake_client = AsyncMock()
+    fake_client.arecall = AsyncMock(side_effect=FakeNotFound("Bank not found"))
+    fake_client.areflect = AsyncMock(side_effect=FakeNotFound("Bank not found"))
+    fake_client.alist_memories = AsyncMock(side_effect=FakeNotFound("Bank not found"))
+    fake_client.aclose = AsyncMock()
+
+    bank_id = "org_" + "a" * 32 + "__lead_" + "1" * 32
+    with patch.object(hs, "_build_client", return_value=fake_client):
+        rec = await hs.recall(bank_id, "budget")
+        ref = await hs.reflect(bank_id, "summary")
+        lst = await hs.list_memories(bank_id)
+
+    assert rec.ok is True and rec.items == [] and rec.raw == {"bank_exists": False}
+    assert ref.ok is True and ref.reflection_text == "" and ref.raw == {"bank_exists": False}
+    assert lst.ok is True and lst.items == [] and lst.raw == {"bank_exists": False}
+
+    # Generic endpoint 404 MUST still fail honestly as an error
+    fake_client.arecall = AsyncMock(side_effect=FakeWrongEndpoint404("Not Found"))
+    with patch.object(hs, "_build_client", return_value=fake_client):
+        bad = await hs.recall(bank_id, "budget")
+    assert bad.ok is False and bad.status == "failed"

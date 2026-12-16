@@ -38,6 +38,9 @@ include = ["app*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
+markers = [
+    "live: live external integration tests requiring real Hindsight/LLM credentials in .env",
+]
 filterwarnings = [
     "ignore::DeprecationWarning:pydantic.*",
 ]

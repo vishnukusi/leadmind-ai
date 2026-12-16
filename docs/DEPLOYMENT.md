@@ -15,7 +15,7 @@
 - `CORS_ORIGINS` (exact HTTPS origin of frontend, no wildcard)
 - `COOKIE_SECURE=true`, `COOKIE_SAMESITE=lax`
 - `HINDSIGHT_ENABLED=true`, `HINDSIGHT_API_URL`, `HINDSIGHT_API_KEY`
-- `LLM_PROVIDER=groq`, `LLM_API_KEY`, `LLM_MODEL=llama-3.3-70b-versatile`
+- `LLM_PROVIDER=groq`, `LLM_API_KEY`, `LLM_MODEL=qwen/qwen3.8-27b`
 - `ALLOW_DETERMINISTIC_FALLBACK=false` (recommended in production so AI outages never masquerade as replies)
 - Optional: `WHATSAPP_ENABLED=true`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`
 
