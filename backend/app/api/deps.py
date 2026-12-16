@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import uuid
 from typing import Annotated
 
@@ -37,8 +38,8 @@ def get_current_user(request: Request, db: DBSession) -> User:
     if from_cookie and request.method in ("POST", "PUT", "PATCH", "DELETE"):
         csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME)
         csrf_header = request.headers.get("X-CSRF-Token")
-        if csrf_cookie and csrf_header != csrf_cookie:
-            raise ForbiddenError("Invalid CSRF token.")
+        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_header, csrf_cookie):
+            raise ForbiddenError("Invalid or missing CSRF token.")
 
     payload = decode_access_token(token)
     try:

@@ -23,17 +23,28 @@ export class ApiError extends Error {
   }
 }
 
+function getCookieValue(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
+  const method = (options.method || "GET").toUpperCase();
   if (!headers.has("Content-Type") && options.body && typeof options.body === "string") {
     headers.set("Content-Type", "application/json");
   }
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !headers.has("X-CSRF-Token")) {
+    const csrf = getCookieValue("leadmind_csrf_token");
+    if (csrf) headers.set("X-CSRF-Token", csrf);
   }
 
   const resp = await fetch(`${API_BASE}${path}`, {

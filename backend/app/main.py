@@ -44,19 +44,11 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if settings.app_env != "production" else None,
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Hub-Signature-256"],
-    )
-
     @app.middleware("http")
     async def security_and_rate_limit(request: Request, call_next):
         if settings.rate_limit_enabled and request.url.path.startswith("/api/"):
             client_ip = request.client.host if request.client else "unknown"
-            is_auth = request.url.path.startswith("/api/v1/auth/")
+            is_auth = request.url.path in ("/api/v1/auth/login", "/api/v1/auth/register")
             limit = (
                 settings.auth_rate_limit_per_minute if is_auth else settings.rate_limit_per_minute
             )
@@ -73,6 +65,16 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
+
+    # Registered AFTER http middleware so Starlette executes CORSMiddleware outermost,
+    # guaranteeing Access-Control-Allow-Origin is present on 429/500 responses too.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Hub-Signature-256"],
+    )
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:

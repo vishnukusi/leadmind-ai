@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import desc, select
 
-from app.api.deps import CurrentUser, DBSession
-from app.models import AgentActivityLog, AuditEvent
+from app.api.deps import CurrentUser, DBSession, require_roles
+from app.models import AgentActivityLog, AuditEvent, User
 from app.services.analytics_service import compute_dashboard_analytics
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -57,8 +59,8 @@ def recent_agent_activity(
 
 @router.get("/audit")
 def recent_audit_events(
-    user: CurrentUser,
     db: DBSession,
+    user: Annotated[User, Depends(require_roles("admin", "manager"))],
     limit: int = Query(default=40, ge=1, le=200),
 ) -> list[dict[str, object]]:
     rows = db.scalars(

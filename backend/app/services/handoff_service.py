@@ -24,7 +24,14 @@ def _pick_available_exec(
     db: Session, org_id: uuid.UUID, preferred_id: uuid.UUID | None
 ) -> uuid.UUID | None:
     if preferred_id is not None:
-        return preferred_id
+        valid = db.scalar(
+            select(SalesExecutive.id).where(
+                SalesExecutive.organization_id == org_id,
+                SalesExecutive.id == preferred_id,
+            )
+        )
+        if valid is not None:
+            return valid
     execs = list(
         db.scalars(
             select(SalesExecutive).where(
@@ -68,7 +75,10 @@ def build_handoff_briefing(
     history_rows = list(
         db.scalars(
             select(LeadRequirementHistory)
-            .where(LeadRequirementHistory.lead_id == lead.id)
+            .where(
+                LeadRequirementHistory.organization_id == lead.organization_id,
+                LeadRequirementHistory.lead_id == lead.id,
+            )
             .order_by(desc(LeadRequirementHistory.created_at))
             .limit(8)
         ).all()
@@ -76,7 +86,10 @@ def build_handoff_briefing(
     recent_messages = list(
         db.scalars(
             select(Message)
-            .where(Message.lead_id == lead.id)
+            .where(
+                Message.organization_id == lead.organization_id,
+                Message.lead_id == lead.id,
+            )
             .order_by(desc(Message.created_at))
             .limit(6)
         ).all()
@@ -86,6 +99,7 @@ def build_handoff_briefing(
     open_followups = list(
         db.scalars(
             select(FollowupTask).where(
+                FollowupTask.organization_id == lead.organization_id,
                 FollowupTask.lead_id == lead.id,
                 FollowupTask.status.in_(("pending_approval", "scheduled")),
             )
@@ -94,7 +108,10 @@ def build_handoff_briefing(
     appointments = list(
         db.scalars(
             select(Appointment)
-            .where(Appointment.lead_id == lead.id)
+            .where(
+                Appointment.organization_id == lead.organization_id,
+                Appointment.lead_id == lead.id,
+            )
             .order_by(desc(Appointment.scheduled_for))
             .limit(3)
         ).all()
