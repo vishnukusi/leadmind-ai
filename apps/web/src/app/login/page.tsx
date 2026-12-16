@@ -11,6 +11,7 @@ import type { Organization, User } from "@/lib/types";
 
 export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [workspaceSlug, setWorkspaceSlug] = useState("");
   const [orgName, setOrgName] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -28,17 +29,16 @@ export default function LoginPage() {
       const endpoint = mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
       const payload =
         mode === "login"
-          ? { email, password }
+          ? { organization_slug: workspaceSlug.trim().toLowerCase(), email, password }
           : { organization_name: orgName, full_name: fullName, email, password };
       const res = await apiFetch<{
-        access_token: string;
         user: User;
         organization: Organization;
       }>(endpoint, {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      setSession(res.access_token, res.user, res.organization);
+      setSession(res.user, res.organization);
       router.replace("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
@@ -49,6 +49,7 @@ export default function LoginPage() {
 
   function fillDemo() {
     setMode("login");
+    setWorkspaceSlug("urbannest-realty-demo");
     setEmail("admin@urbannest-demo.example.com");
     setPassword("UrbanNestDemo!2026");
     setError(null);
@@ -157,6 +158,18 @@ export default function LoginPage() {
               </>
             ) : null}
 
+            {mode === "login" ? (
+              <InputField
+                label="Workspace slug"
+                type="text"
+                autoComplete="organization"
+                value={workspaceSlug}
+                onChange={(e) => setWorkspaceSlug(e.target.value)}
+                placeholder="e.g. urbannest-realty-demo"
+                required
+              />
+            ) : null}
+
             <InputField
               label="Email address"
               type="email"
@@ -190,7 +203,7 @@ export default function LoginPage() {
               <div className="text-xs text-slate-700">
                 <div className="font-semibold text-indigo-900">Fictional Demo Account</div>
                 <div className="mt-0.5 text-[11px] text-slate-600">
-                  admin@urbannest-demo.example.com
+                  urbannest-realty-demo · admin@urbannest-demo.example.com
                 </div>
               </div>
               <Button variant="secondary" size="sm" type="button" onClick={fillDemo}>

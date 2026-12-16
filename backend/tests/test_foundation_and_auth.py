@@ -33,15 +33,19 @@ def test_auth_lifecycle_and_invalid_credentials(client: TestClient) -> None:
     auth = register_and_login(client, email="owner@urbannest-demo.example.com")
     assert client.get("/api/v1/auth/me", headers=auth["headers"]).status_code == 200
 
-    # Wrong password rejected
+    # Wrong password rejected (generic message, workspace-aware)
     bad = client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@urbannest-demo.example.com", "password": "WrongPassword!"},
+        json={
+            "organization_slug": auth["org"]["slug"],
+            "email": "owner@urbannest-demo.example.com",
+            "password": "WrongPassword!",
+        },
     )
     assert bad.status_code == 401
 
-    # Duplicate email rejected
-    dup = client.post(
+    # Same email MAY register in a separate workspace (per-org uniqueness)
+    other = client.post(
         "/api/v1/auth/register",
         json={
             "organization_name": "Other Org",
@@ -50,7 +54,8 @@ def test_auth_lifecycle_and_invalid_credentials(client: TestClient) -> None:
             "password": "StrongPassword!1",
         },
     )
-    assert dup.status_code == 409
+    assert other.status_code == 201
+    assert other.json()["organization"]["id"] != auth["org"]["id"]
 
 
 def test_tenant_isolation_prevents_cross_org_access(client: TestClient) -> None:
@@ -89,7 +94,7 @@ def test_production_rejects_weak_secret_key() -> None:
     from app.core.config import Settings
 
     with pytest.raises(ValueError, match="SECRET_KEY"):
-        Settings(app_env="production", secret_key="short", debug=False)
+        Settings(app_env="production", secret_key="short", cookie_secure=True, debug=False)
 
 
 def test_rate_limit_429_preserves_cors_header() -> None:

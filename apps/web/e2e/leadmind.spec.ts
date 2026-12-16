@@ -24,19 +24,26 @@ test("LeadMind AI comprehensive multi-route desktop and mobile audit", async ({ 
     if (res.status() === 404) consoleErrors.push(`404: ${res.url()}`);
   });
 
-  // 1. Login error handling + demo login
+  // 1. Login error handling (workspace-aware) + demo login using HttpOnly cookies only
   await page.goto("/");
   await page.waitForURL("**/login");
+  await page.getByLabel("Workspace slug").fill("urbannest-realty-demo");
   await page.getByLabel("Email address").fill("admin@urbannest-demo.example.com");
   await page.getByLabel("Password").fill("WrongPassword123!");
   await page.locator("form").getByRole("button", { name: "Sign In" }).click();
-  await expect(page.getByText(/Invalid email or password/i)).toBeVisible();
+  await expect(page.getByText(/Invalid workspace, email, or password/i)).toBeVisible();
 
   await page.getByRole("button", { name: "Fill Demo" }).click();
   await page.locator("form").getByRole("button", { name: "Sign In" }).click();
 
-  // 2. Overview dashboard & rendered Recharts SVGs
+  // 2. Overview dashboard & rendered Recharts SVGs; assert zero JWT stored in localStorage
   await page.waitForURL((u) => u.pathname === "/");
+  expect(
+    await page.evaluate(() => window.localStorage.getItem("leadmind_access_token"))
+  ).toBeNull();
+  expect(
+    await page.evaluate(() => Object.keys(window.localStorage).filter((k) => k.toLowerCase().includes("token")))
+  ).toEqual([]);
   await expect(page.getByRole("heading", { name: "Sales Overview" })).toBeVisible();
   await expect(page.getByText("Demonstration dataset active")).toBeVisible();
   await expect(page.getByText("1 · Problem & Enquiry")).toBeVisible();
@@ -169,6 +176,15 @@ test("LeadMind AI comprehensive multi-route desktop and mobile audit", async ({ 
   await expect(page.getByRole("button", { name: "Close navigation" })).toBeVisible();
   await maybeShot(page, "audit-mobile-overview");
   await page.getByRole("button", { name: "Close navigation" }).click();
+
+  // 12. Verify HttpOnly cookie session restoration on reload and clean logout redirect
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Sales Overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL("**/login");
+  await page.goto("/leads");
+  await page.waitForURL("**/login");
 
   expect(serverErrors, `Server 5xx errors: ${serverErrors.join("; ")}`).toEqual([]);
   expect(consoleErrors, `Console/page errors: ${consoleErrors.join("; ")}`).toEqual([]);

@@ -12,7 +12,7 @@ from app.schemas.common import ORMModel
 class PropertyCreate(BaseModel):
     code: str = Field(min_length=2, max_length=40)
     name: str = Field(min_length=2, max_length=200)
-    developer: str = "UrbanNest Demo Developments"
+    developer: str = "Owner / Direct"
     location: str = Field(min_length=2, max_length=120)
     micro_market: str | None = None
     property_type: str = "apartment"
@@ -27,7 +27,8 @@ class PropertyCreate(BaseModel):
     possession_date: str | None = None
     availability_status: Literal["available", "limited", "sold_out", "upcoming"] = "available"
     description: str | None = None
-    source_label: str = "Fictional UrbanNest Demo Catalogue"
+    source_label: str = "Manual Entry"
+    is_demo_data: bool = False
 
 
 class PropertyOut(ORMModel):
@@ -207,3 +208,10 @@ class SettingsUpdateRequest(BaseModel):
     followup_max_per_week: int | None = Field(default=None, ge=1, le=20)
     auto_handoff_on_visit: bool | None = None
     require_approval_for_outbound: bool | None = None
+
+
+class WhatsAppConfigUpdate(BaseModel):
+    phone_number_id: str = Field(min_length=5, max_length=80)
+    display_label: str | None = Field(default=None, max_length=120)
+    access_token_env_key: str | None = Field(default=None, max_length=100)
+    is_active: bool = True

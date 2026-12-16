@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-import { ApiError, apiFetch, getStoredToken, setStoredToken } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import type { Organization, SystemHealth, User } from "@/lib/types";
 
 interface AuthContextValue {
@@ -14,7 +14,7 @@ interface AuthContextValue {
   sessionError: string | null;
   refreshHealth: () => Promise<void>;
   retrySession: () => Promise<void>;
-  setSession: (token: string, user: User, org: Organization) => void;
+  setSession: (user: User, org: Organization) => void;
   logout: () => Promise<void>;
 }
 
@@ -50,14 +50,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadSession = useCallback(async () => {
-    const token = getStoredToken();
-    if (!token) {
-      await refreshHealth();
-      setSessionError(null);
-      setUnauthenticated(true);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setSessionError(null);
     const mePromise = apiFetch<{ user: User; organization: Organization }>("/api/v1/auth/me")
@@ -69,7 +61,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) {
-          setStoredToken(null);
           setUser(null);
           setOrganization(null);
           setSessionError(null);
@@ -100,23 +91,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [loading, unauthenticated, user, pathname, router]);
 
-  const setSession = useCallback((token: string, nextUser: User, nextOrg: Organization) => {
-    setStoredToken(token);
-    setUser(nextUser);
-    setOrganization(nextOrg);
-    setSessionError(null);
-    setUnauthenticated(false);
-  }, []);
+  const setSession = useCallback(
+    (nextUser: User, nextOrg: Organization) => {
+      setUser(nextUser);
+      setOrganization(nextOrg);
+      setSessionError(null);
+      setUnauthenticated(false);
+      // Re-fetch health once the HttpOnly cookie is set so version/endpoint details appear.
+      void refreshHealth();
+    },
+    [refreshHealth]
+  );
 
   const logout = useCallback(async () => {
     try {
       await apiFetch("/api/v1/auth/logout", { method: "POST" });
     } catch {
-      // ignore
+      // Clear local React state even if network failed during logout.
     }
-    setStoredToken(null);
     setUser(null);
     setOrganization(null);
+    setSessionError(null);
     setUnauthenticated(true);
     router.replace("/login");
   }, [router]);

@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import desc, func, select
 
 from app.agents.orchestrator import AgentOrchestrator
-from app.api.deps import AppSettings, CurrentUser, DBSession
+from app.api.deps import AppSettings, CurrentUser, DBSession, require_roles
 from app.core.exceptions import NotFoundError
-from app.models import Conversation, Lead, Message
+from app.models import Conversation, Lead, Message, User
 from app.schemas.conversation import (
     AgentTurnResultOut,
     ConversationCreate,
@@ -20,6 +21,7 @@ from app.schemas.conversation import (
     ProspectMessageRequest,
 )
 from app.services.lead_service import get_lead_for_org
+from app.services.outbound_service import process_outbound_queue
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -182,3 +184,12 @@ async def compare_memory(
     comparison = await orchestrator.compare_memory_modes(db, lead=lead, message=payload.message)
     db.commit()
     return MemoryCompareResponse(**comparison)
+
+
+@router.post("/outbound/process")
+async def drain_outbound_queue(
+    db: DBSession,
+    settings: AppSettings,
+    user: Annotated[User, Depends(require_roles("admin", "manager"))],
+) -> dict[str, object]:
+    return await process_outbound_queue(db, organization_id=user.organization_id, settings=settings)

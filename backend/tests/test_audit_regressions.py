@@ -29,11 +29,15 @@ from tests.conftest import register_and_login
 
 
 def test_csrf_bypass_blocked_when_csrf_cookie_missing_or_mismatched(client: TestClient) -> None:
-    register_and_login(client, email="csrf@example.com")
+    auth = register_and_login(client, email="csrf@example.com")
     # Re-login via cookie only (no Authorization header)
     login = client.post(
         "/api/v1/auth/login",
-        json={"email": "csrf@example.com", "password": "StrongPass!2026"},
+        json={
+            "organization_slug": auth["org"]["slug"],
+            "email": "csrf@example.com",
+            "password": "StrongPass!2026",
+        },
     )
     assert login.status_code == 200
     auth_cookie = login.cookies[AUTH_COOKIE_NAME]
@@ -97,7 +101,11 @@ def test_rbac_blocks_sales_exec_from_admin_manager_actions(
 
     exec_login = client.post(
         "/api/v1/auth/login",
-        json={"email": "exec-rbac@example.com", "password": "ExecPass!2026"},
+        json={
+            "organization_slug": admin["org"]["slug"],
+            "email": "exec-rbac@example.com",
+            "password": "ExecPass!2026",
+        },
     ).json()
     eh = {"Authorization": f"Bearer {exec_login['access_token']}"}
 
@@ -280,7 +288,19 @@ def test_reschedule_blocked_for_opted_out_lead_and_frequency_cap(
 def test_whatsapp_webhook_deduplicates_without_inflating_processed_count(
     client: TestClient, db_session: Session
 ) -> None:
-    register_and_login(client, email="wa@example.com")
+    org = register_and_login(client, email="wa@example.com")["org"]
+    from app.models import OrganizationWhatsAppConfig
+
+    db_session.add(
+        OrganizationWhatsAppConfig(
+            organization_id=uuid.UUID(org["id"]),
+            phone_number_id="100200300400",
+            display_label="Primary Test Number",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+
     secret = "wh_test_secret_123"
     body = json.dumps(
         {
@@ -289,6 +309,7 @@ def test_whatsapp_webhook_deduplicates_without_inflating_processed_count(
                     "changes": [
                         {
                             "value": {
+                                "metadata": {"phone_number_id": "100200300400"},
                                 "contacts": [
                                     {"wa_id": "919848000999", "profile": {"name": "WA Buyer"}}
                                 ],

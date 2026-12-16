@@ -4,17 +4,21 @@ import hmac
 import json
 
 from fastapi import APIRouter, Header, Query, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from app.agents.orchestrator import AgentOrchestrator
 from app.api.deps import AppSettings, DBSession
 from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.logging import get_logger
 from app.core.security import verify_whatsapp_signature
-from app.models import Conversation, Lead, Organization
+from app.models import Conversation, Lead, Organization, OrganizationWhatsAppConfig
 from app.schemas.lead import LeadCreate
 from app.services.audit_service import log_audit_event
 from app.services.lead_service import create_lead
+from app.services.outbound_service import process_outbound_queue
 
+logger = get_logger(__name__)
 router = APIRouter(prefix="/webhooks/whatsapp", tags=["webhooks"])
 
 
@@ -40,30 +44,62 @@ async def receive_whatsapp_webhook(
     db: DBSession,
     settings: AppSettings,
     x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
-) -> dict[str, object]:
+) -> Response:
     raw_body = await request.body()
     if not settings.whatsapp_enabled or not settings.whatsapp_app_secret:
-        return {
-            "received": False,
-            "reason": "WhatsApp Cloud API webhook is not enabled/configured.",
-        }
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "received": False,
+                "reason": "WhatsApp Cloud API webhook is not enabled/configured.",
+            },
+        )
     if not verify_whatsapp_signature(raw_body, x_hub_signature_256, settings.whatsapp_app_secret):
         raise UnauthorizedError("Invalid webhook signature.")
 
     try:
         payload = json.loads(raw_body.decode("utf-8"))
     except json.JSONDecodeError:
-        return {"received": False, "reason": "Malformed JSON payload."}
-
-    org = db.scalar(select(Organization).order_by(Organization.created_at.asc()))
-    if org is None:
-        return {"received": False, "reason": "No organization provisioned."}
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"received": False, "reason": "Malformed JSON payload."},
+        )
 
     processed = 0
+    deduplicated = 0
+    rejected = 0
+    affected_orgs: set = set()
     orchestrator = AgentOrchestrator(settings=settings)
+
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value") or {}
+            metadata = value.get("metadata") or {}
+            phone_number_id = str(metadata.get("phone_number_id") or "").strip()
+
+            # Strictly resolve tenant via verified DB mapping of phone_number_id.
+            # Never trust any sender-provided organization identifier or fall back globally.
+            if not phone_number_id:
+                rejected += len(value.get("messages") or []) or 1
+                logger.warning("Rejected WhatsApp webhook change without metadata.phone_number_id")
+                continue
+
+            wa_cfg = db.scalar(
+                select(OrganizationWhatsAppConfig).where(
+                    OrganizationWhatsAppConfig.phone_number_id == phone_number_id,
+                    OrganizationWhatsAppConfig.is_active.is_(True),
+                )
+            )
+            if wa_cfg is None:
+                rejected += len(value.get("messages") or []) or 1
+                logger.warning("Rejected WhatsApp webhook for unconfigured phone_number_id")
+                continue
+
+            org = db.get(Organization, wa_cfg.organization_id)
+            if org is None:
+                rejected += len(value.get("messages") or []) or 1
+                continue
+
             contacts = {
                 c.get("wa_id"): (c.get("profile") or {}).get("name")
                 for c in value.get("contacts", [])
@@ -121,6 +157,7 @@ async def receive_whatsapp_webhook(
                     external_message_id=ext_id,
                 )
                 if turn_res.get("ai_mode") == "deduplicated":
+                    deduplicated += 1
                     continue
                 log_audit_event(
                     db,
@@ -131,7 +168,37 @@ async def receive_whatsapp_webhook(
                     entity_id=lead.id,
                     details={"external_message_id": ext_id},
                 )
+                affected_orgs.add(org.id)
                 processed += 1
 
     db.commit()
-    return {"received": True, "processed": processed}
+
+    # Immediately attempt outbox delivery for newly queued AI WhatsApp replies.
+    # Transient failures remain durably queued for retry by worker/worker.py.
+    delivery_results: dict[str, int] = {"sent": 0, "retried": 0, "failed": 0, "cancelled": 0}
+    for org_id in affected_orgs:
+        res = await process_outbound_queue(db, organization_id=org_id, settings=settings)
+        for k in delivery_results:
+            delivery_results[k] += int(res.get(k, 0))
+
+    if processed == 0 and deduplicated == 0 and rejected > 0:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={
+                "received": False,
+                "processed": 0,
+                "rejected": rejected,
+                "reason": "Unknown or unconfigured WhatsApp phone_number_id.",
+            },
+        )
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "received": True,
+            "processed": processed,
+            "deduplicated": deduplicated,
+            "rejected": rejected,
+            "outbound": delivery_results,
+        },
+    )

@@ -52,6 +52,7 @@ class LeadSource(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 class Lead(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "leads"
     __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_leads_org_id"),
         Index("ix_leads_org_status", "organization_id", "status"),
         Index("ix_leads_org_exec", "organization_id", "assigned_exec_id"),
         Index("ix_leads_org_archived", "organization_id", "archived_at"),

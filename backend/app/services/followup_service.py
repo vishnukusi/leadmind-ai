@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import socket
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -16,10 +17,14 @@ from app.models import (
     Lead,
     Message,
     Organization,
+    OrganizationWhatsAppConfig,
 )
 from app.services.audit_service import log_audit_event
 from app.services.messaging.simulated import SimulatedMessagingProvider
-from app.services.messaging.whatsapp_cloud import WhatsAppCloudProvider
+from app.services.messaging.whatsapp_cloud import (
+    WhatsAppCloudProvider,
+    resolve_org_whatsapp_token,
+)
 
 
 def build_idempotency_key(
@@ -35,6 +40,7 @@ def check_contact_policy(
     org: Organization,
     *,
     ignore_frequency: bool = False,
+    now: datetime | None = None,
 ) -> tuple[bool, str | None]:
     if lead.opted_out:
         return False, "Prospect has opted out of automated follow-ups."
@@ -49,18 +55,18 @@ def check_contact_policy(
         policy.get("followup_min_hours_between_contacts", cfg.followup_min_hours_between_contacts)
     )
     max_per_week = int(policy.get("followup_max_per_week", cfg.followup_max_per_week))
-    now = datetime.now(UTC)
+    current = now or datetime.now(UTC)
 
     last = lead.last_contacted_at
     if last is not None:
         last_utc = last if last.tzinfo else last.replace(tzinfo=UTC)
-        if (now - last_utc) < timedelta(hours=min_hours):
+        if (current - last_utc) < timedelta(hours=min_hours):
             return (
                 False,
                 f"Contact frequency limit: last contacted within {min_hours}h policy window.",
             )
 
-    week_ago = now - timedelta(days=7)
+    week_ago = current - timedelta(days=7)
     recent_sent = (
         db.scalar(
             select(func.count(FollowupTask.id)).where(
@@ -185,15 +191,23 @@ def apply_followup_action(
         task.approved_at = now
         task.last_error = None
     elif action == "reject":
+        if task.status == "processing":
+            raise ConflictError("Cannot reject a task while it is actively being processed.")
         task.status = "cancelled"
         task.last_error = note or "Rejected during human review."
     elif action == "cancel":
+        if task.status == "processing":
+            raise ConflictError("Cannot cancel a task while it is actively being processed.")
         task.status = "cancelled"
         task.last_error = note or "Cancelled by user."
     elif action == "complete":
+        if task.status == "processing":
+            raise ConflictError("Cannot complete a task while it is actively being processed.")
         task.status = "completed"
         task.completed_at = now
     elif action == "reschedule":
+        if task.status == "processing":
+            raise ConflictError("Cannot reschedule a task while it is actively being processed.")
         if scheduled_for is None:
             raise ConflictError("scheduled_for is required to reschedule.")
         lead = db.scalar(
@@ -227,32 +241,83 @@ def apply_followup_action(
     return task
 
 
+def _release_claim(task: FollowupTask) -> None:
+    task.claimed_at = None
+    task.claimed_by = None
+    task.claim_token = None
+
+
 async def process_due_followups(
     db: Session,
     *,
     organization_id: uuid.UUID | None = None,
     now: datetime | None = None,
+    worker_id: str | None = None,
+    stale_claim_seconds: int | None = None,
 ) -> dict[str, Any]:
-    """Execute due approved/scheduled follow-ups idempotently with retry backoff and opt-out guards."""
+    """Atomically claim and execute due follow-ups using SKIP LOCKED, stale recovery, and idempotency."""
+    settings = get_settings()
     current = now or datetime.now(UTC)
+    stale_secs = (
+        stale_claim_seconds
+        if stale_claim_seconds is not None
+        else settings.worker_stale_claim_seconds
+    )
+    claimant = worker_id or f"{socket.gethostname()}:{uuid.uuid4().hex[:8]}"
+
+    # 1. Recover stale processing claims left by crashed workers
+    stale_cutoff = current - timedelta(seconds=stale_secs)
+    stale_stmt = select(FollowupTask).where(
+        FollowupTask.status == "processing",
+        FollowupTask.claimed_at.is_not(None),
+        FollowupTask.claimed_at <= stale_cutoff,
+    )
+    if organization_id is not None:
+        stale_stmt = stale_stmt.where(FollowupTask.organization_id == organization_id)
+    recovered = 0
+    for stale_task in db.scalars(stale_stmt).all():
+        _release_claim(stale_task)
+        stale_task.status = "scheduled"
+        stale_task.last_error = "Recovered from stale worker claim."
+        recovered += 1
+    if recovered:
+        db.flush()
+
+    # 2. Atomically claim due scheduled tasks with PostgreSQL FOR UPDATE SKIP LOCKED
     stmt = (
         select(FollowupTask)
         .where(
             FollowupTask.status == "scheduled",
             FollowupTask.scheduled_for <= current,
+            or_(
+                FollowupTask.next_retry_at.is_(None),
+                FollowupTask.next_retry_at <= current,
+            ),
         )
         .order_by(FollowupTask.scheduled_for.asc())
         .limit(50)
     )
     if organization_id is not None:
         stmt = stmt.where(FollowupTask.organization_id == organization_id)
+    dialect = db.bind.dialect.name if db.bind is not None else ""
+    if dialect == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
 
     tasks = list(db.scalars(stmt).all())
-    settings = get_settings()
-    simulated = SimulatedMessagingProvider()
-    whatsapp = WhatsAppCloudProvider(settings)
+    claim_tokens: dict[uuid.UUID, str] = {}
+    for task in tasks:
+        token = uuid.uuid4().hex
+        task.status = "processing"
+        task.claimed_at = current
+        task.claimed_by = claimant
+        task.claim_token = token
+        claim_tokens[task.id] = token
+    # Persist claims immediately so concurrent workers / API calls skip these rows.
+    db.commit()
 
+    simulated = SimulatedMessagingProvider()
     summary = {
+        "recovered": recovered,
         "checked": len(tasks),
         "completed": 0,
         "skipped_policy": 0,
@@ -261,27 +326,39 @@ async def process_due_followups(
     }
 
     for task in tasks:
-        if task.next_retry_at is not None:
-            retry_utc = (
-                task.next_retry_at
-                if task.next_retry_at.tzinfo
-                else task.next_retry_at.replace(tzinfo=UTC)
-            )
-            if retry_utc > current:
-                continue
+        expected_token = claim_tokens[task.id]
+        db.refresh(task)
+        if task.status != "processing" or task.claim_token != expected_token:
+            continue
 
         lead = db.get(Lead, task.lead_id)
         org = db.get(Organization, task.organization_id)
         if lead is None or org is None:
             task.status = "failed"
             task.last_error = "Lead or organization missing."
+            _release_claim(task)
             summary["failed"] += 1
+            db.commit()
             continue
 
         if lead.opted_out:
             task.status = "cancelled"
             task.last_error = "Cancelled automatically: prospect opted out."
+            _release_claim(task)
             summary["skipped_policy"] += 1
+            db.commit()
+            continue
+
+        # Duplicate-send safeguard if a previous attempt delivered before crashing
+        ctx = dict(task.decision_context_json or {})
+        if ctx.get("delivered_message_id"):
+            task.status = "completed"
+            task.completed_at = current
+            task.last_error = None
+            task.next_retry_at = None
+            _release_claim(task)
+            summary["completed"] += 1
+            db.commit()
             continue
 
         # Policy gate for automated sends (ignore frequency only for manual site-visit reminders)
@@ -290,17 +367,39 @@ async def process_due_followups(
             lead,
             org,
             ignore_frequency=task.task_type == "visit_confirmation",
+            now=current,
         )
         if not allowed:
+            task.status = "scheduled"
             task.next_retry_at = current + timedelta(hours=6)
             task.last_error = block_reason
+            _release_claim(task)
             summary["skipped_policy"] += 1
+            db.commit()
             continue
 
         body = (task.suggested_message or f"Follow-up reminder: {task.title}").strip()
         try:
+            wa_cfg = db.scalar(
+                select(OrganizationWhatsAppConfig).where(
+                    OrganizationWhatsAppConfig.organization_id == task.organization_id,
+                    OrganizationWhatsAppConfig.is_active.is_(True),
+                )
+            )
+            wa_token = resolve_org_whatsapp_token(
+                settings, wa_cfg.access_token_env_key if wa_cfg else None
+            )
+            whatsapp = WhatsAppCloudProvider(
+                settings,
+                phone_number_id=wa_cfg.phone_number_id if wa_cfg else None,
+                access_token=wa_token,
+            )
             if task.channel == "whatsapp" and whatsapp.is_configured() and lead.phone:
-                send_res = await whatsapp.send_message(recipient=lead.phone, content=body)
+                send_res = await whatsapp.send_message(
+                    recipient=lead.phone,
+                    content=body,
+                    metadata={"idempotency_key": task.idempotency_key},
+                )
             else:
                 send_res = await simulated.send_message(
                     recipient=lead.phone or lead.email or str(lead.id), content=body
@@ -328,45 +427,58 @@ async def process_due_followups(
                     )
                     .order_by(Conversation.created_at.desc())
                 )
+            msg_ext_id = send_res.external_message_id or f"followup:{task.idempotency_key}"
             if conv is not None:
-                db.add(
-                    Message(
-                        organization_id=task.organization_id,
-                        conversation_id=conv.id,
-                        lead_id=lead.id,
-                        direction="outbound",
-                        sender_type="ai_agent",
-                        sender_name="LeadMind Follow-up Engine",
-                        content=body,
-                        channel=send_res.channel,
-                        external_message_id=send_res.external_message_id,
-                        delivery_status=send_res.delivery_status,
-                        memory_used=bool((task.decision_context_json or {}).get("memory_used")),
-                        metadata_json={
-                            "followup_task_id": str(task.id),
-                            "simulated": send_res.simulated,
-                            "reason": task.reason,
-                        },
+                existing_msg = db.scalar(
+                    select(Message).where(
+                        Message.organization_id == task.organization_id,
+                        Message.external_message_id == msg_ext_id,
                     )
                 )
-                conv.last_message_at = current
+                if existing_msg is None:
+                    db.add(
+                        Message(
+                            organization_id=task.organization_id,
+                            conversation_id=conv.id,
+                            lead_id=lead.id,
+                            direction="outbound",
+                            sender_type="ai_agent",
+                            sender_name="LeadMind Follow-up Engine",
+                            content=body,
+                            channel=send_res.channel,
+                            external_message_id=msg_ext_id,
+                            delivery_status=send_res.delivery_status,
+                            memory_used=bool(ctx.get("memory_used")),
+                            metadata_json={
+                                "followup_task_id": str(task.id),
+                                "simulated": send_res.simulated,
+                                "reason": task.reason,
+                            },
+                        )
+                    )
+                    conv.last_message_at = current
 
+            ctx["delivered_message_id"] = msg_ext_id
+            task.decision_context_json = ctx
             lead.last_contacted_at = current
             task.status = "completed"
             task.completed_at = current
             task.last_error = None
             task.next_retry_at = None
+            _release_claim(task)
             summary["completed"] += 1
         except Exception as exc:
             task.retry_count += 1
             task.last_error = str(exc)[:400]
+            _release_claim(task)
             if task.retry_count >= task.max_retries:
                 task.status = "failed"
                 summary["failed"] += 1
             else:
                 backoff_minutes = 5 * (2 ** (task.retry_count - 1))
+                task.status = "scheduled"
                 task.next_retry_at = current + timedelta(minutes=backoff_minutes)
                 summary["retried"] += 1
+        db.commit()
 
-    db.flush()
     return summary
