@@ -31,7 +31,7 @@ leadmind-ai/
 1. Frontend calls FastAPI REST `/api/v1` only — never PostgreSQL directly.
 2. Route handlers stay thin; business logic lives in `services/` and `agents/`.
 3. Every DB query is scoped by `organization_id` (tenant isolation).
-4. Hindsight memory banks are isolated per `(organization_id, lead_id)` via `org-{org_id}__lead-{lead_id}`.
+4. Hindsight memory banks are isolated per `(organization_id, lead_id)` via `org_{org_id_hex}__lead_{lead_id_hex}`.
 5. Structured facts belong in PostgreSQL; conversational/episodic context belongs in Hindsight.
 6. The LLM has zero arbitrary SQL or code execution capability — all actions pass through validated Pydantic tools.
 7. External AI failures never corrupt PostgreSQL records and never fabricate success responses.

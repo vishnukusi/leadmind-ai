@@ -11,7 +11,9 @@ interface AuthContextValue {
   organization: Organization | null;
   health: SystemHealth | null;
   loading: boolean;
+  sessionError: string | null;
   refreshHealth: () => Promise<void>;
+  retrySession: () => Promise<void>;
   setSession: (token: string, user: User, org: Organization) => void;
   logout: () => Promise<void>;
 }
@@ -23,6 +25,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [unauthenticated, setUnauthenticated] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
@@ -46,46 +49,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    async function bootstrap() {
-      const token = getStoredToken();
-      if (!token) {
-        await refreshHealth();
-        if (active) {
-          setUnauthenticated(true);
-          setLoading(false);
-        }
-        return;
-      }
-      const mePromise = apiFetch<{ user: User; organization: Organization }>("/api/v1/auth/me")
-        .then((me) => {
-          if (active) {
-            setUser(me.user);
-            setOrganization(me.organization);
-            setUnauthenticated(false);
-          }
-        })
-        .catch((err) => {
-          if (err instanceof ApiError && err.status === 401) {
-            setStoredToken(null);
-            if (active) {
-              setUser(null);
-              setOrganization(null);
-              setUnauthenticated(true);
-            }
-          }
-        });
-      await Promise.all([refreshHealth(), mePromise]);
-      if (active) setLoading(false);
+  const loadSession = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) {
+      await refreshHealth();
+      setSessionError(null);
+      setUnauthenticated(true);
+      setLoading(false);
+      return;
     }
-    bootstrap();
+    setLoading(true);
+    setSessionError(null);
+    const mePromise = apiFetch<{ user: User; organization: Organization }>("/api/v1/auth/me")
+      .then((me) => {
+        setUser(me.user);
+        setOrganization(me.organization);
+        setSessionError(null);
+        setUnauthenticated(false);
+      })
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          setStoredToken(null);
+          setUser(null);
+          setOrganization(null);
+          setSessionError(null);
+          setUnauthenticated(true);
+        } else {
+          setSessionError(
+            err instanceof Error
+              ? err.message
+              : "Could not verify your session right now. Please retry."
+          );
+        }
+      });
+    await Promise.all([refreshHealth(), mePromise]);
+    setLoading(false);
+  }, [refreshHealth]);
+
+  useEffect(() => {
+    loadSession();
     const interval = setInterval(refreshHealth, 30000);
     return () => {
-      active = false;
       clearInterval(interval);
     };
-  }, [refreshHealth]);
+  }, [loadSession, refreshHealth]);
 
   useEffect(() => {
     if (!loading && unauthenticated && !user && pathname !== "/login") {
@@ -97,6 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setStoredToken(token);
     setUser(nextUser);
     setOrganization(nextOrg);
+    setSessionError(null);
     setUnauthenticated(false);
   }, []);
 
@@ -115,7 +123,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, organization, health, loading, refreshHealth, setSession, logout }}
+      value={{
+        user,
+        organization,
+        health,
+        loading,
+        sessionError,
+        refreshHealth,
+        retrySession: loadSession,
+        setSession,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

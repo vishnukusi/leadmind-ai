@@ -39,6 +39,7 @@ test("LeadMind AI comprehensive multi-route desktop and mobile audit", async ({ 
   await page.waitForURL((u) => u.pathname === "/");
   await expect(page.getByRole("heading", { name: "Sales Overview" })).toBeVisible();
   await expect(page.getByText("Demonstration dataset active")).toBeVisible();
+  await expect(page.getByText("1 · Problem & Enquiry")).toBeVisible();
   await expect(page.locator(".recharts-surface").first()).toBeVisible();
   expect(
     await page.evaluate(
@@ -89,6 +90,16 @@ test("LeadMind AI comprehensive multi-route desktop and mobile audit", async ({ 
   await expect(page.getByText(/Lakeview Residences Kokapet/).first()).toBeVisible();
   await expect(page.getByText(/Hindsight memory unavailable/i)).toBeVisible();
   await expect(page.locator("header, main").getByText("Handed Off").first()).toBeVisible();
+  await expect(page.getByText("Fallback rules (non-LLM)").first()).toBeVisible();
+
+  // SafeRichText formatting + XSS check: **bold** renders as <strong>, HTML never executes
+  await page
+    .getByPlaceholder(/Actually switch to Kokapet/)
+    .fill("Check **bold highlight** and <img src=x onerror=window.__xss_hit=1>");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("strong", { hasText: "bold highlight" }).first()).toBeVisible();
+  await expect(page.getByText("<img src=x onerror=window.__xss_hit=1>").first()).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__xss_hit)).toBeUndefined();
 
   // 5. AI Memory — honest Hindsight status + Memory ON vs OFF comparison + Recall button error safety
   await page.goto(`/memory?leadId=${testLeadId}`);
@@ -115,10 +126,11 @@ test("LeadMind AI comprehensive multi-route desktop and mobile audit", async ({ 
   await page.getByRole("button", { name: "Match Properties" }).click();
   await expect(page.getByText(/Exact|Approximate/).first()).toBeVisible();
 
-  // 8. Handoffs briefing shows our newly escalated lead
+  // 8. Handoffs briefing shows our newly escalated lead & requirement evolution
   await page.goto("/handoffs");
   await expect(page.getByRole("heading", { name: "Human Handoff Queue" })).toBeVisible();
   await expect(page.getByText(uniqueName).first()).toBeVisible();
+  await expect(page.getByText("Requirement Changes (Evolution Preserved)")).toBeVisible();
 
   // 9. Analytics timeframe filter & charts
   await page.goto("/analytics");

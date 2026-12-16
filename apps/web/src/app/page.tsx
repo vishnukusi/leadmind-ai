@@ -136,6 +136,41 @@ export default function OverviewPage() {
             </div>
           ) : null}
 
+          {/* Concise Judging Walkthrough Strip */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                step: "1 · Problem & Enquiry",
+                text: "Leads arrive across portals & WhatsApp; buyers hate repeating needs.",
+                href: "/leads",
+              },
+              {
+                step: "2 · Hindsight Memory",
+                text: "Isolated banks retain evolving budgets, areas, promises & preferences.",
+                href: "/memory",
+              },
+              {
+                step: "3 · Grounded Follow-up",
+                text: "Matches stored inventory with approval gates, caps & opt-out checks.",
+                href: "/follow-ups",
+              },
+              {
+                step: "4 · Human Handoff",
+                text: "Escalates visits & negotiations with a complete salesperson briefing.",
+                href: "/handoffs",
+              },
+            ].map((item) => (
+              <Link
+                key={item.step}
+                href={item.href}
+                className="rounded-xl border border-slate-200/80 bg-white p-3.5 transition-colors hover:border-indigo-300"
+              >
+                <div className="text-xs font-semibold text-accent">{item.step}</div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-600">{item.text}</p>
+              </Link>
+            ))}
+          </div>
+
           {/* KPI Strip */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[

@@ -34,7 +34,7 @@ interface SettingsSummary {
 }
 
 export default function SettingsPage() {
-  const { user, refreshHealth } = useAuth();
+  const { user, health, refreshHealth } = useAuth();
   const [summary, setSummary] = useState<SettingsSummary | null>(null);
   const [execs, setExecs] = useState<SalesExec[]>([]);
   const [minHours, setMinHours] = useState("24");
@@ -120,6 +120,7 @@ export default function SettingsPage() {
                 </div>
                 <p className="mt-1 text-slate-500">
                   Endpoint: {summary.integrations.hindsight.endpoint || "Unconfigured"}
+                  {health?.hindsight.version ? ` · v${health.hindsight.version}` : ""}
                 </p>
                 {summary.integrations.hindsight.error_message ? (
                   <p className="mt-1 text-amber-700">{summary.integrations.hindsight.error_message}</p>
@@ -135,6 +136,14 @@ export default function SettingsPage() {
                 </div>
                 <p className="mt-1 text-slate-500">
                   {summary.integrations.llm.provider} · {summary.integrations.llm.model}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Deterministic fallback:{" "}
+                  <strong className={summary.integrations.llm.deterministic_fallback_enabled ? "text-amber-700" : "text-emerald-700"}>
+                    {summary.integrations.llm.deterministic_fallback_enabled
+                      ? "Enabled (offline/dev fallback allowed)"
+                      : "Disabled (strict live LLM mode)"}
+                  </strong>
                 </p>
               </div>
 

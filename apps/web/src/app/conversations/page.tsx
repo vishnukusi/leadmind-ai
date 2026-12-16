@@ -16,6 +16,7 @@ import {
   LoadingState,
   Modal,
   PageHeader,
+  SafeRichText,
 } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 import type { Conversation, ConversationDetail, Lead } from "@/lib/types";
@@ -191,7 +192,7 @@ function ConversationsWorkspace() {
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
                   <div>
                     <div className="text-sm font-semibold text-slate-900">
                       {detail.lead_name}
@@ -200,7 +201,17 @@ function ConversationsWorkspace() {
                       {detail.subject} · Simulated demo channel
                     </div>
                   </div>
-                  <Badge status={detail.status}>{humanize(detail.status)}</Badge>
+                  <div className="flex items-center gap-2">
+                    {detail.status === "handed_off" ? (
+                      <Link
+                        href="/handoffs"
+                        className="text-[11px] font-medium text-accent hover:underline"
+                      >
+                        View Briefing →
+                      </Link>
+                    ) : null}
+                    <Badge status={detail.status}>{humanize(detail.status)}</Badge>
+                  </div>
                 </div>
 
                 <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/60 p-4 scrollbar-thin">
@@ -212,7 +223,7 @@ function ConversationsWorkspace() {
                         className={`flex flex-col ${isProspect ? "items-start" : "items-end"}`}
                       >
                         <div
-                          className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                          className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
                             isProspect
                               ? "border border-slate-200 bg-white text-slate-900"
                               : m.sender_type === "human_exec"
@@ -220,18 +231,26 @@ function ConversationsWorkspace() {
                                 : "bg-accent text-white"
                           }`}
                         >
-                          {m.content}
+                          <SafeRichText text={m.content} />
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-slate-400">
                           <span>{m.sender_name || humanize(m.sender_type)}</span>
                           <span>· {formatDateTime(m.created_at)}</span>
                           {m.ai_provider ? (
-                            <span className="rounded bg-slate-200/80 px-1 py-0.5 text-[10px] font-medium text-slate-700">
-                              {m.ai_provider}
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                m.ai_provider === "deterministic_fallback"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-slate-200/80 text-slate-700"
+                              }`}
+                            >
+                              {m.ai_provider === "deterministic_fallback"
+                                ? "Fallback rules (non-LLM)"
+                                : m.ai_provider}
                             </span>
                           ) : null}
                           {m.memory_used ? (
-                            <span className="rounded bg-emerald-100 px-1 py-0.5 text-[10px] font-medium text-emerald-800">
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
                               Hindsight recall
                             </span>
                           ) : null}
@@ -244,11 +263,16 @@ function ConversationsWorkspace() {
                 {warnings.length > 0 ? (
                   <div className="space-y-1 border-t border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-900">
                     {warnings.map((w, i) => (
-                      <div key={i} className="flex items-center gap-1.5">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                        <span>{w}</span>
+                      <div key={i} className="flex items-start gap-1.5">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        <span className="break-words">{w}</span>
                       </div>
                     ))}
+                    {warnings.some((w) => w.includes("HTTP 429") || w.includes("LLM provider failure")) ? (
+                      <div className="pl-5 text-[10px] font-medium text-amber-800">
+                        Your message was saved safely. If Groq is temporarily rate-limited (free tier: 1,000 OTPM), wait ~20–25 seconds and retry.
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
 
