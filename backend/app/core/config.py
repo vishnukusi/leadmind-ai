@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql+psycopg://leadmind:leadmind_dev_password_change_me@localhost:5432/leadmind"
     )
+    # Alembic uses the direct Neon endpoint; the app uses the pooled endpoint.
+    migration_database_url: str = ""
     db_pool_size: int = 10
     db_max_overflow: int = 20
     db_echo: bool = False
