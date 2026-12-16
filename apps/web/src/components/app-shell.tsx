@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
-import { LoadingState, StatusPill } from "@/components/ui";
+import { ErrorBanner, LoadingState, StatusPill } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -36,7 +36,7 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, organization, health, loading, logout } = useAuth();
+  const { user, organization, health, loading, sessionError, retrySession, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   if (loading) {
@@ -46,7 +46,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (!user) return null;
+  if (!user) {
+    if (sessionError) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+          <div className="w-full max-w-md">
+            <ErrorBanner message={sessionError} onRetry={retrySession} />
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -153,7 +164,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/settings"
+            className="flex flex-wrap items-center gap-2 rounded-lg transition-opacity hover:opacity-85"
+            title="Inspect live service connectivity & versions"
+          >
             <StatusPill
               label="DB"
               status={health?.database.status || "unreachable"}
@@ -166,7 +181,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               label="LLM"
               status={health?.llm.status || "unconfigured"}
             />
-          </div>
+          </Link>
         </header>
 
         <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6">

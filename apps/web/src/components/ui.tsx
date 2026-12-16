@@ -229,3 +229,60 @@ export function InputField({
     </label>
   );
 }
+
+function renderInlineBold(text: string, keyPrefix: string): React.ReactNode[] {
+  // Strictly splits **bold** into React <strong> nodes; never parses HTML (XSS-safe).
+  const parts = text.split(/(\*\*[^*\n]+?\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={`${keyPrefix}-${idx}`} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={`${keyPrefix}-${idx}`}>{part}</React.Fragment>;
+  });
+}
+
+export function SafeRichText({
+  text,
+  structured = false,
+  className,
+}: {
+  text: string;
+  structured?: boolean;
+  className?: string;
+}) {
+  if (!structured) {
+    return <span className={cn("break-words", className)}>{renderInlineBold(text, "inline")}</span>;
+  }
+
+  const lines = text.split("\n");
+  return (
+    <div className={cn("space-y-1 break-words", className)}>
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={i} className="h-1" />;
+        const headingMatch = trimmed.match(/^#{1,4}\s+(.*)$/);
+        if (headingMatch) {
+          return (
+            <div key={i} className="pt-1 font-semibold text-slate-900">
+              {renderInlineBold(headingMatch[1], `h-${i}`)}
+            </div>
+          );
+        }
+        const bulletMatch = trimmed.match(/^[-*•]\s+(.*)$/);
+        if (bulletMatch) {
+          return (
+            <div key={i} className="flex items-start gap-1.5 pl-1">
+              <span className="mt-[0.15rem] select-none opacity-70">•</span>
+              <span>{renderInlineBold(bulletMatch[1], `b-${i}`)}</span>
+            </div>
+          );
+        }
+        return <div key={i}>{renderInlineBold(trimmed, `p-${i}`)}</div>;
+      })}
+    </div>
+  );
+}

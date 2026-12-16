@@ -24,6 +24,7 @@ import {
   InputField,
   LoadingState,
   PageHeader,
+  SafeRichText,
 } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 import type { Lead, MemoryOperationLog } from "@/lib/types";
@@ -65,10 +66,13 @@ interface CompareResult {
     reply: string;
     known_context: Record<string, unknown>;
     hindsight_recalled: Array<{ text: string }>;
+    hindsight_status?: string;
+    ai_mode?: string;
   };
   memory_disabled: {
     reply: string;
     known_context: Record<string, unknown>;
+    ai_mode?: string;
   };
 }
 
@@ -181,7 +185,7 @@ function MemoryWorkspace() {
             : "Hindsight connected, but no memories match this query yet."
           : `Honest failure (${res.status}): ${res.error_message || "Hindsight unreachable."}`
       );
-      await loadTimeline(selectedLeadId);
+      await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Recall operation failed.");
     } finally {
@@ -208,7 +212,7 @@ function MemoryWorkspace() {
           ? res.reflection_text || "Empty reflection returned."
           : `Honest failure (${res.status}): ${res.error_message || "Hindsight unreachable."}`
       );
-      await loadTimeline(selectedLeadId);
+      await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reflect operation failed.");
     } finally {
@@ -227,7 +231,7 @@ function MemoryWorkspace() {
         body: JSON.stringify({ content: correctionText.trim(), action: "correction" }),
       });
       setCorrectionText("");
-      await loadTimeline(selectedLeadId);
+      await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Correction failed.");
     } finally {
@@ -249,7 +253,7 @@ function MemoryWorkspace() {
         }
       );
       setCompareRes(res);
-      await loadTimeline(selectedLeadId);
+      await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Memory comparison failed.");
     } finally {
@@ -265,7 +269,7 @@ function MemoryWorkspace() {
     setBusyAction("wipe");
     try {
       await apiFetch(`/api/v1/memory/leads/${selectedLeadId}/bank`, { method: "DELETE" });
-      await loadTimeline(selectedLeadId);
+      await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Bank delete failed (requires admin/manager role).");
     } finally {
@@ -319,6 +323,7 @@ function MemoryWorkspace() {
             )}
             <span className="font-semibold text-slate-900">
               Hindsight status: {humanize(health?.hindsight.status || "unknown")}
+              {health?.hindsight.version ? ` v${health.hindsight.version}` : ""}
             </span>
             {health?.hindsight.endpoint ? (
               <span className="text-xs text-slate-600">({health.hindsight.endpoint})</span>
@@ -354,11 +359,16 @@ function MemoryWorkspace() {
         <div className="space-y-6">
           {/* Side-by-side Memory ON vs OFF comparison */}
           <Card className="p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <GitCompare className="h-4 w-4 text-accent" />
-              <h2 className="text-sm font-semibold text-slate-900">
-                Mandatory Comparison: Memory Enabled vs Memory Disabled
-              </h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <GitCompare className="h-4 w-4 text-accent" />
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Mandatory Comparison: Memory Enabled vs Memory Disabled
+                </h2>
+              </div>
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                Dry-run comparison · no DB mutation · real Hindsight recall
+              </span>
             </div>
             <form onSubmit={runCompare} className="mb-4 flex flex-col gap-2 sm:flex-row">
               <input
@@ -376,15 +386,31 @@ function MemoryWorkspace() {
               <div className="space-y-3">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
-                    <div className="mb-2 flex items-center justify-between">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-emerald-900">
                         WITH MEMORY (PostgreSQL + Hindsight)
                       </span>
-                      <Badge status="connected">Context-Aware</Badge>
+                      <Badge status="connected">
+                        {compareRes.memory_enabled.hindsight_recalled.length > 0
+                          ? `${compareRes.memory_enabled.hindsight_recalled.length} Hindsight Recalls`
+                          : "Profile Context"}
+                      </Badge>
                     </div>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
-                      {compareRes.memory_enabled.reply}
-                    </p>
+                    <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
+                      <SafeRichText text={compareRes.memory_enabled.reply} />
+                    </div>
+                    {compareRes.memory_enabled.hindsight_recalled.length > 0 ? (
+                      <div className="mt-3 border-t border-emerald-200/80 pt-2">
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
+                          Hindsight Units Pulled Live
+                        </div>
+                        <ul className="space-y-1 text-[11px] text-emerald-900">
+                          {compareRes.memory_enabled.hindsight_recalled.slice(0, 3).map((r, idx) => (
+                            <li key={idx} className="truncate">• {r.text}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <div className="mb-2 flex items-center justify-between">
@@ -393,9 +419,9 @@ function MemoryWorkspace() {
                       </span>
                       <Badge status="disabled">No Context</Badge>
                     </div>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600">
-                      {compareRes.memory_disabled.reply}
-                    </p>
+                    <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600">
+                      <SafeRichText text={compareRes.memory_disabled.reply} />
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -455,9 +481,12 @@ function MemoryWorkspace() {
                   </pre>
                 ) : null}
                 {reflectOut ? (
-                  <pre className="whitespace-pre-wrap rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 text-xs text-indigo-950">
-                    <strong>Reflection:</strong> {reflectOut}
-                  </pre>
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 text-xs leading-relaxed text-indigo-950">
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
+                      Hindsight Reflection Synthesis
+                    </div>
+                    <SafeRichText text={reflectOut} structured />
+                  </div>
                 ) : null}
               </div>
 
