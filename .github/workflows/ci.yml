@@ -2,7 +2,7 @@ name: LeadMind AI CI
 
 on:
   push:
-    branches: [main, develop, "feature/**", "fix/**"]
+    branches: [main, develop, "feature/**", "fix/**", "chore/**"]
   pull_request:
     branches: [main, develop]
 
@@ -89,4 +89,4 @@ jobs:
         run: |
           cp .env.example .env
           docker compose config -q
-          docker compose -f infrastructure/docker-compose.hindsight.yml config -q || true
+          # Supply a non-secret placeholder for Compose interpolation; config validates\n          # the file without starting containers or contacting external services.\n          LLM_API_KEY=ci-validation-placeholder docker compose -f infrastructure/docker-compose.hindsight.yml config -q
