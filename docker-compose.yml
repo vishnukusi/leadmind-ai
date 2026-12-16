@@ -25,7 +25,8 @@ services:
     container_name: leadmind-backend
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-leadmind}:${POSTGRES_PASSWORD:-leadmind_dev_password_change_me}@db:5432/${POSTGRES_DB:-leadmind}
     ports:
@@ -49,7 +50,8 @@ services:
     container_name: leadmind-worker
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-leadmind}:${POSTGRES_PASSWORD:-leadmind_dev_password_change_me}@db:5432/${POSTGRES_DB:-leadmind}
     depends_on:

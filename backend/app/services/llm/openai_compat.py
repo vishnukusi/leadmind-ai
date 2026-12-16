@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+import httpx
+
+from app.core.config import Settings
+from app.services.llm.base import LLMResponse
+
+
+def _strip_json_fences(text: str) -> str:
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        return "\n".join(lines).strip()
+    return stripped
+
+
+class OpenAICompatibleProvider:
+    """Provider-independent JSON chat client supporting Groq, OpenAI, and compatible endpoints."""
+
+    def __init__(self, settings: Settings, provider_name: str | None = None) -> None:
+        self.provider_name = provider_name or settings.llm_provider
+        self.model_name = settings.llm_model
+        self._api_key = settings.llm_api_key.strip()
+        self._base_url = settings.llm_base_url.rstrip("/")
+        self._timeout = settings.llm_timeout_seconds
+        self._max_retries = settings.llm_max_retries
+
+    def is_configured(self) -> bool:
+        return self.provider_name != "disabled" and bool(self._api_key) and bool(self._base_url)
+
+    async def complete_json(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.2,
+        max_tokens: int = 900,
+    ) -> LLMResponse:
+        if not self.is_configured():
+            return LLMResponse(
+                ok=False,
+                provider=self.provider_name,
+                model=self.model_name,
+                error_message="LLM API key or endpoint is not configured.",
+            )
+
+        payload = {
+            "model": self.model_name,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        url = f"{self._base_url}/chat/completions"
+        started = time.perf_counter()
+        last_error = "Unknown LLM error"
+
+        for attempt in range(self._max_retries + 1):
+            try:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    resp = await client.post(url, json=payload, headers=headers)
+                if resp.status_code in (429, 500, 502, 503, 504) and attempt < self._max_retries:
+                    await asyncio.sleep(0.5 * (2**attempt))
+                    continue
+                if resp.status_code >= 400:
+                    return LLMResponse(
+                        ok=False,
+                        provider=self.provider_name,
+                        model=self.model_name,
+                        latency_ms=int((time.perf_counter() - started) * 1000),
+                        error_message=f"HTTP {resp.status_code}: {resp.text[:240]}",
+                    )
+                data = resp.json()
+                choice = (data.get("choices") or [{}])[0]
+                raw_content = (choice.get("message") or {}).get("content") or ""
+                usage = data.get("usage") or {}
+                elapsed = int((time.perf_counter() - started) * 1000)
+                try:
+                    parsed = json.loads(_strip_json_fences(raw_content))
+                    if not isinstance(parsed, dict):
+                        raise ValueError("LLM response JSON root must be an object.")
+                except Exception as parse_exc:
+                    return LLMResponse(
+                        ok=False,
+                        provider=self.provider_name,
+                        model=self.model_name,
+                        content=raw_content,
+                        prompt_tokens=usage.get("prompt_tokens"),
+                        completion_tokens=usage.get("completion_tokens"),
+                        latency_ms=elapsed,
+                        error_message=f"Invalid structured JSON response: {parse_exc}",
+                    )
+                return LLMResponse(
+                    ok=True,
+                    provider=self.provider_name,
+                    model=str(data.get("model") or self.model_name),
+                    content=raw_content,
+                    parsed_json=parsed,
+                    prompt_tokens=usage.get("prompt_tokens"),
+                    completion_tokens=usage.get("completion_tokens"),
+                    latency_ms=elapsed,
+                )
+            except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+                if attempt < self._max_retries:
+                    await asyncio.sleep(0.5 * (2**attempt))
+                    continue
+            except Exception as exc:
+                return LLMResponse(
+                    ok=False,
+                    provider=self.provider_name,
+                    model=self.model_name,
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                    error_message=f"{type(exc).__name__}: {str(exc)[:240]}",
+                )
+
+        return LLMResponse(
+            ok=False,
+            provider=self.provider_name,
+            model=self.model_name,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            error_message=last_error,
+        )
+
+
+class DisabledLLMProvider:
+    provider_name = "disabled"
+    model_name = "none"
+
+    def is_configured(self) -> bool:
+        return False
+
+    async def complete_json(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.2,
+        max_tokens: int = 900,
+    ) -> LLMResponse:
+        return LLMResponse(
+            ok=False,
+            provider="disabled",
+            model="none",
+            error_message="LLM provider is disabled.",
+        )
