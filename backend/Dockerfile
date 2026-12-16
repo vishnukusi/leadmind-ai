@@ -18,6 +18,6 @@ USER appuser
 
 EXPOSE 8000
 
-# Render runs Alembic as a pre-deploy command. Keeping migrations out of the
-# container startup prevents concurrent API instances racing to migrate.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Free Render web services do not support pre-deploy commands. This staging
+# deployment is deliberately single-instance, so run migrations before startup.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
