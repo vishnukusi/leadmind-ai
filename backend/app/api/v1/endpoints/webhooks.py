@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 
 from fastapi import APIRouter, Header, Query, Request, Response, status
@@ -26,7 +27,9 @@ def verify_whatsapp_webhook(
 ) -> Response:
     if not settings.whatsapp_verify_token:
         raise ForbiddenError("WhatsApp webhook verify token is not configured.")
-    if hub_mode == "subscribe" and hub_verify_token == settings.whatsapp_verify_token:
+    if hub_mode == "subscribe" and hmac.compare_digest(
+        hub_verify_token, settings.whatsapp_verify_token
+    ):
         return Response(content=hub_challenge, media_type="text/plain", status_code=200)
     raise ForbiddenError("Webhook verification failed.")
 
@@ -107,7 +110,7 @@ async def receive_whatsapp_webhook(
                     db.add(conv)
                     db.flush()
 
-                await orchestrator.process_inbound_message(
+                turn_res = await orchestrator.process_inbound_message(
                     db,
                     conversation=conv,
                     lead=lead,
@@ -117,6 +120,8 @@ async def receive_whatsapp_webhook(
                     sender_type="prospect",
                     external_message_id=ext_id,
                 )
+                if turn_res.get("ai_mode") == "deduplicated":
+                    continue
                 log_audit_event(
                     db,
                     organization_id=org.id,

@@ -160,6 +160,7 @@ export default function LoginPage() {
             <InputField
               label="Email address"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@company.com"
@@ -168,6 +169,7 @@ export default function LoginPage() {
             <InputField
               label="Password"
               type="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={mode === "register" ? "At least 8 characters" : "Enter password"}

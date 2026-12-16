@@ -90,3 +90,39 @@ def test_production_rejects_weak_secret_key() -> None:
 
     with pytest.raises(ValueError, match="SECRET_KEY"):
         Settings(app_env="production", secret_key="short", debug=False)
+
+
+def test_rate_limit_429_preserves_cors_header() -> None:
+    import os
+
+    from app.core.config import get_settings
+    from app.core.rate_limit import rate_limiter
+    from app.main import create_app
+
+    rate_limiter.reset()
+    old_rl = os.environ.get("RATE_LIMIT_ENABLED")
+    old_max = os.environ.get("RATE_LIMIT_PER_MINUTE")
+    old_cors = os.environ.get("CORS_ORIGINS")
+    os.environ["RATE_LIMIT_ENABLED"] = "true"
+    os.environ["RATE_LIMIT_PER_MINUTE"] = "1"
+    os.environ["CORS_ORIGINS"] = "http://localhost:3000"
+    get_settings.cache_clear()
+    try:
+        rl_app = create_app()
+        with TestClient(rl_app) as tc:
+            tc.get("/api/v1/health", headers={"Origin": "http://localhost:3000"})
+            r2 = tc.get("/api/v1/health", headers={"Origin": "http://localhost:3000"})
+            assert r2.status_code == 429
+            assert r2.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    finally:
+        for k, v in (
+            ("RATE_LIMIT_ENABLED", old_rl),
+            ("RATE_LIMIT_PER_MINUTE", old_max),
+            ("CORS_ORIGINS", old_cors),
+        ):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        get_settings.cache_clear()
+        rate_limiter.reset()

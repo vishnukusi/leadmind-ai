@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import or_, select
 
-from app.api.deps import CurrentUser, DBSession
+from app.api.deps import CurrentUser, DBSession, require_roles
 from app.core.exceptions import ConflictError, NotFoundError
-from app.models import Property
+from app.models import Property, User
 from app.schemas.domain import PropertyCreate, PropertyMatchOut, PropertyOut
 from app.services.lead_service import get_lead_for_org
 from app.services.property_matching_service import match_properties_for_lead
@@ -49,7 +50,11 @@ def list_properties(
 
 
 @router.post("", response_model=PropertyOut, status_code=status.HTTP_201_CREATED)
-def create_property(payload: PropertyCreate, user: CurrentUser, db: DBSession) -> PropertyOut:
+def create_property(
+    payload: PropertyCreate,
+    db: DBSession,
+    user: Annotated[User, Depends(require_roles("admin", "manager"))],
+) -> PropertyOut:
     existing = db.scalar(
         select(Property).where(
             Property.organization_id == user.organization_id,

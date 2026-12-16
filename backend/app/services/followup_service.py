@@ -175,7 +175,9 @@ def apply_followup_action(
     if action == "approve":
         if task.status not in ("pending_approval", "failed"):
             raise ConflictError(f"Cannot approve task in status '{task.status}'.")
-        lead = db.get(Lead, task.lead_id)
+        lead = db.scalar(
+            select(Lead).where(Lead.id == task.lead_id, Lead.organization_id == organization_id)
+        )
         if lead and lead.opted_out:
             raise ConflictError("Cannot approve follow-up for an opted-out prospect.")
         task.status = "scheduled"
@@ -194,6 +196,11 @@ def apply_followup_action(
     elif action == "reschedule":
         if scheduled_for is None:
             raise ConflictError("scheduled_for is required to reschedule.")
+        lead = db.scalar(
+            select(Lead).where(Lead.id == task.lead_id, Lead.organization_id == organization_id)
+        )
+        if lead and lead.opted_out:
+            raise ConflictError("Cannot reschedule follow-up for an opted-out prospect.")
         task.scheduled_for = (
             scheduled_for if scheduled_for.tzinfo else scheduled_for.replace(tzinfo=UTC)
         )
@@ -302,10 +309,16 @@ async def process_due_followups(
             if not send_res.ok:
                 raise RuntimeError(send_res.error_message or "Messaging provider failed.")
 
-            # Persist message inside lead conversation if present
+            # Persist message inside lead conversation if present (tenant + lead scoped)
             conv = None
             if task.conversation_id:
-                conv = db.get(Conversation, task.conversation_id)
+                conv = db.scalar(
+                    select(Conversation).where(
+                        Conversation.id == task.conversation_id,
+                        Conversation.organization_id == task.organization_id,
+                        Conversation.lead_id == lead.id,
+                    )
+                )
             if conv is None:
                 conv = db.scalar(
                     select(Conversation)
