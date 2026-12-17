@@ -274,3 +274,122 @@ export interface MemoryOperationLog {
   metadata_json: Record<string, unknown>;
   created_at: string;
 }
+
+export interface ActivityItem {
+  id: string;
+  lead_id: string | null;
+  action_type: string;
+  summary: string;
+  provider: string | null;
+  model?: string | null;
+  memory_used: boolean;
+  status: string;
+  error_detail?: string | null;
+  latency_ms?: number | null;
+  created_at: string;
+}
+
+export interface MemoryFact {
+  id: string | null;
+  text: string;
+  type: string;
+  timestamp: string | null;
+}
+
+export interface MemoryAnnotation {
+  id: string;
+  action: string;
+  content: string;
+  synced_to_hindsight: boolean;
+  sync_error: string | null;
+  created_at: string;
+}
+
+export interface TimelineData {
+  lead_id: string;
+  prospect_name: string;
+  bank_id: string;
+  hindsight_status: string;
+  hindsight_error: string | null;
+  memories: MemoryFact[];
+  requirement_changes: RequirementHistoryItem[];
+  annotations: MemoryAnnotation[];
+  operations: MemoryOperationLog[];
+}
+
+export interface CompareResult {
+  prospect_name: string;
+  message: string;
+  hindsight_status: string;
+  comparison_notes: string[];
+  memory_enabled: {
+    reply: string;
+    known_context: Record<string, unknown>;
+    hindsight_recalled: Array<{ text: string }>;
+    hindsight_status?: string;
+    ai_mode?: string;
+  };
+  memory_disabled: {
+    reply: string;
+    known_context: Record<string, unknown>;
+    ai_mode?: string;
+  };
+}
+
+export interface SettingsSummary {
+  organization: {
+    name: string;
+    slug: string;
+    city: string;
+    country: string;
+    is_demo: boolean;
+  };
+  policy: {
+    followup_min_hours_between_contacts: number;
+    followup_max_per_week: number;
+    auto_handoff_on_visit: boolean;
+    require_approval_for_outbound: boolean;
+  };
+  integrations: {
+    hindsight: {
+      enabled: boolean;
+      status: string;
+      endpoint: string | null;
+      version?: string | null;
+      error_message: string | null;
+    };
+    llm: {
+      provider: string;
+      model: string;
+      configured: boolean;
+      deterministic_fallback_enabled: boolean;
+    };
+    messaging: {
+      simulated_enabled: boolean;
+      whatsapp_enabled: boolean;
+      whatsapp_configured: boolean;
+    };
+  };
+}
+
+export interface WhatsAppConfigSummary {
+  configured: boolean;
+  config: {
+    phone_number_id: string;
+    display_label: string | null;
+    access_token_env_key: string | null;
+    is_active: boolean;
+  } | null;
+}
+
+export interface HandoffBriefing {
+  current_requirements?: Record<string, unknown>;
+  requirement_changes?: Array<{ field: string; from: unknown; to: unknown; at?: string; reason?: string }>;
+  conversation_summary?: string[];
+  promises_pending?: string[];
+  objections?: string[];
+  relevant_memory?: Array<{ text?: string; timestamp?: string | null; type?: string }>;
+  site_visit_status?: string;
+  recommended_next_action?: string;
+  escalation_reason?: string;
+}

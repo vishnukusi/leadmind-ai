@@ -2,12 +2,15 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BrainCircuit, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Brain, Eye, EyeOff } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
-import { Button, Card, ErrorBanner, InputField, StatusPill } from "@/components/ui";
+import { ChangeLine } from "@/components/memory/RequirementThread";
+import { StatusPill } from "@/components/ui";
+import { Button, ErrorState, IconButton } from "@/components/ui/core";
 import { apiFetch } from "@/lib/api";
 import type { Organization, User } from "@/lib/types";
+import { cx } from "@/lib/utils/format";
 
 export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -16,6 +19,7 @@ export default function LoginPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { setSession, health } = useAuth();
@@ -26,18 +30,28 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const endpoint = mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
+      const endpoint =
+        mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
       const payload =
         mode === "login"
-          ? { organization_slug: workspaceSlug.trim().toLowerCase(), email, password }
-          : { organization_name: orgName, full_name: fullName, email, password };
-      const res = await apiFetch<{
-        user: User;
-        organization: Organization;
-      }>(endpoint, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+          ? {
+              organization_slug: workspaceSlug.trim().toLowerCase(),
+              email: email.trim(),
+              password,
+            }
+          : {
+              organization_name: orgName.trim(),
+              full_name: fullName.trim(),
+              email: email.trim(),
+              password,
+            };
+      const res = await apiFetch<{ user: User; organization: Organization }>(
+        endpoint,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
       setSession(res.user, res.organization);
       router.replace("/");
     } catch (err) {
@@ -56,66 +70,68 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10">
-      <div className="grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:grid-cols-2">
-        {/* Left context panel */}
-        <div className="flex flex-col justify-between bg-slate-900 p-8 text-white">
-          <div>
-            <div className="mb-6 flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500 text-white">
-                <BrainCircuit className="h-5 w-5" />
-              </div>
-              <span className="text-lg font-semibold tracking-tight">LeadMind AI</span>
-            </div>
-            <h1 className="text-2xl font-semibold leading-snug tracking-tight">
-              Know why, when, and how to follow up with every prospect.
-            </h1>
-            <p className="mt-3 text-sm leading-relaxed text-slate-300">
-              Memory-powered AI sales agent for residential real estate, pairing authoritative
-              PostgreSQL CRM records with persistent contextual memory via Hindsight.
-            </p>
-            <ul className="mt-6 space-y-2.5 text-sm text-slate-200">
-              {[
-                "Per-prospect isolated Hindsight memory banks",
-                "Requirement evolution history (never loses old budgets)",
-                "Deterministic Hyderabad property matching & deltas",
-                "Human-in-the-loop follow-up approvals & briefings",
-              ].map((line) => (
-                <li key={line} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="mt-8 border-t border-slate-800 pt-4 text-xs text-slate-400">
-            <div className="flex items-center gap-1.5 text-slate-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
-              <span>Fictional demo dataset: UrbanNest Realty (Hyderabad)</span>
-            </div>
-          </div>
+    <main className="grid min-h-dvh lg:grid-cols-2">
+      <section className="flex flex-col justify-center gap-6 bg-ink px-6 py-10 text-white lg:px-16">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-8 items-center justify-center rounded-md bg-memory text-white">
+            <Brain aria-hidden className="size-4" />
+          </span>
+          <span className="font-semibold tracking-tight">LeadMind AI</span>
         </div>
 
-        {/* Right form panel */}
-        <div className="p-8">
-          <div className="mb-6 flex items-center justify-between">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+        <h1 className="max-w-[18ch] text-display font-semibold">
+          Remember every buyer, across every conversation.
+        </h1>
+
+        <p className="max-w-[54ch] text-body text-slate-300">
+          A sales agent with persistent Hindsight memory and an authoritative
+          PostgreSQL CRM. It recalls what buyers said, notices when their needs
+          change, and prepares the next step for your approval.
+        </p>
+
+        <div className="hidden w-full max-w-md rounded-lg bg-surface p-4 text-ink sm:block">
+          <p className="text-label text-muted">Fictional example · UrbanNest Realty</p>
+          <p className="mt-1 text-body text-ink">Arjun Rao, preferred location</p>
+          <p className="mt-1 text-section">
+            <ChangeLine from="Gachibowli" to="Kokapet" />
+          </p>
+          <p className="mt-1 text-table text-muted">
+            Budget and 3 BHK carried forward. Nothing to re-ask.
+          </p>
+        </div>
+      </section>
+
+      <section className="flex items-center justify-center bg-surface px-6 py-10">
+        <div className="w-full max-w-sm space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
               <button
                 type="button"
-                onClick={() => setMode("login")}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                  mode === "login" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
+                onClick={() => {
+                  setMode("login");
+                  setError(null);
+                }}
+                className={cx(
+                  "rounded px-3 py-1.5 text-label font-medium",
+                  mode === "login"
+                    ? "bg-surface text-ink"
+                    : "text-muted hover:text-ink"
+                )}
               >
                 Sign In
               </button>
               <button
                 type="button"
-                onClick={() => setMode("register")}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                  mode === "register" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
+                onClick={() => {
+                  setMode("register");
+                  setError(null);
+                }}
+                className={cx(
+                  "rounded px-3 py-1.5 text-label font-medium",
+                  mode === "register"
+                    ? "bg-surface text-ink"
+                    : "text-muted hover:text-ink"
+                )}
               >
                 Create Workspace
               </button>
@@ -123,96 +139,137 @@ export default function LoginPage() {
             <StatusPill label="DB" status={health?.database.status || "unreachable"} />
           </div>
 
-          <h2 className="text-lg font-semibold text-slate-900">
-            {mode === "login" ? "Welcome back" : "Launch your workspace"}
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {mode === "login"
-              ? "Sign in to manage leads, conversations, and Hindsight memory."
-              : "Register an isolated multi-tenant real estate organization."}
-          </p>
+          <div>
+            <h2 className="text-page font-semibold text-ink">
+              {mode === "login" ? "Sign in" : "Create workspace"}
+            </h2>
+            <p className="mt-1 text-table text-muted">
+              {mode === "login"
+                ? "Sign in with your workspace slug and account."
+                : "Register an isolated multi-tenant real estate workspace."}
+            </p>
+          </div>
 
-          {error ? (
-            <div className="mt-4">
-              <ErrorBanner message={error} />
-            </div>
-          ) : null}
+          {error ? <ErrorState message={error} /> : null}
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
             {mode === "register" ? (
               <>
-                <InputField
-                  label="Organization name"
-                  value={orgName}
-                  onChange={(e) => setOrgName(e.target.value)}
-                  placeholder="e.g. Skyline Homes Hyderabad"
-                  required
-                />
-                <InputField
-                  label="Full name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Aarav Mehta"
-                  required
-                />
+                <label className="block">
+                  <span className="mb-1 block text-table font-medium text-ink">
+                    Organization name
+                  </span>
+                  <input
+                    className="field"
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder="e.g. Skyline Homes Hyderabad"
+                    required
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-table font-medium text-ink">
+                    Full name
+                  </span>
+                  <input
+                    className="field"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g. Aarav Mehta"
+                    required
+                  />
+                </label>
               </>
-            ) : null}
+            ) : (
+              <label className="block">
+                <span className="mb-1 block text-table font-medium text-ink">
+                  Workspace slug
+                </span>
+                <input
+                  className="field"
+                  type="text"
+                  autoComplete="organization"
+                  value={workspaceSlug}
+                  onChange={(e) => setWorkspaceSlug(e.target.value)}
+                  placeholder="e.g. urbannest-realty-demo"
+                  required
+                />
+              </label>
+            )}
 
-            {mode === "login" ? (
-              <InputField
-                label="Workspace slug"
-                type="text"
-                autoComplete="organization"
-                value={workspaceSlug}
-                onChange={(e) => setWorkspaceSlug(e.target.value)}
-                placeholder="e.g. urbannest-realty-demo"
+            <label className="block">
+              <span className="mb-1 block text-table font-medium text-ink">
+                Email address
+              </span>
+              <input
+                className="field"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.com"
                 required
               />
-            ) : null}
+            </label>
 
-            <InputField
-              label="Email address"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
-              required
-            />
-            <InputField
-              label="Password"
-              type="password"
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === "register" ? "At least 8 characters" : "Enter password"}
-              required
-            />
+            <div>
+              <label htmlFor="login-password" className="mb-1 block text-table font-medium text-ink">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="login-password"
+                  className="field pr-11"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === "register" ? "At least 8 characters" : "Enter password"}
+                  required
+                />
+                <IconButton
+                  label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-0 top-0"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? (
+                    <EyeOff className="size-4" />
+                  ) : (
+                    <Eye className="size-4" />
+                  )}
+                </IconButton>
+              </div>
+            </div>
 
-            <Button type="submit" disabled={submitting} className="w-full py-2.5">
+            <Button
+              type="submit"
+              variant="primary"
+              className="w-full"
+              disabled={submitting}
+            >
               {submitting
-                ? "Please wait..."
+                ? "Please wait…"
                 : mode === "login"
                   ? "Sign In"
                   : "Create Workspace"}
             </Button>
           </form>
 
-          <Card className="mt-6 border-indigo-100 bg-indigo-50/50 p-3.5">
+          <div className="rounded-md border border-line bg-canvas p-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs text-slate-700">
-                <div className="font-semibold text-indigo-900">Fictional Demo Account</div>
-                <div className="mt-0.5 text-[11px] text-slate-600">
+              <div className="min-w-0 text-label">
+                <p className="font-semibold text-ink">Fictional demo account</p>
+                <p className="truncate text-muted">
                   urbannest-realty-demo · admin@urbannest-demo.example.com
-                </div>
+                </p>
               </div>
-              <Button variant="secondary" size="sm" type="button" onClick={fillDemo}>
+              <Button size="sm" onClick={fillDemo}>
                 Fill Demo
               </Button>
             </div>
-          </Card>
+          </div>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

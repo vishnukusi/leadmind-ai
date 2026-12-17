@@ -4,8 +4,7 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
-  BrainCircuit,
-  GitCompare,
+  Brain,
   Plus,
   RefreshCw,
   Search,
@@ -13,73 +12,44 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { AppShell } from "@/components/app-shell";
 import { useAuth } from "@/components/auth-provider";
+import { AppShell } from "@/components/layout/AppShell";
+import { MemoryEvidencePanel } from "@/components/memory/MemoryEvidencePanel";
+import { ChangeLine } from "@/components/memory/RequirementThread";
 import {
-  Badge,
   Button,
   Card,
+  DataTable,
   EmptyState,
-  ErrorBanner,
+  ErrorState,
   InputField,
-  LoadingState,
+  LoadingSkeleton,
   PageHeader,
   SafeRichText,
-} from "@/components/ui";
+  StatusBadge,
+  type Column,
+} from "@/components/ui/core";
+import { ConfirmationDialog, useAction } from "@/components/ui/overlay";
 import { apiFetch } from "@/lib/api";
-import type { Lead, MemoryOperationLog } from "@/lib/types";
-import { formatDateTime, formatINR, humanize } from "@/lib/utils";
-
-interface TimelineData {
-  lead_id: string;
-  prospect_name: string;
-  bank_id: string;
-  hindsight_status: string;
-  hindsight_error: string | null;
-  memories: Array<{ id: string | null; text: string; type: string; timestamp: string | null }>;
-  requirement_changes: Array<{
-    id: string;
-    field_name: string;
-    old_value: unknown;
-    new_value: unknown;
-    reason: string | null;
-    changed_by: string;
-    created_at: string;
-  }>;
-  annotations: Array<{
-    id: string;
-    action: string;
-    content: string;
-    synced_to_hindsight: boolean;
-    sync_error: string | null;
-    created_at: string;
-  }>;
-  operations: MemoryOperationLog[];
-}
-
-interface CompareResult {
-  prospect_name: string;
-  message: string;
-  hindsight_status: string;
-  comparison_notes: string[];
-  memory_enabled: {
-    reply: string;
-    known_context: Record<string, unknown>;
-    hindsight_recalled: Array<{ text: string }>;
-    hindsight_status?: string;
-    ai_mode?: string;
-  };
-  memory_disabled: {
-    reply: string;
-    known_context: Record<string, unknown>;
-    ai_mode?: string;
-  };
-}
+import {
+  genericStatusTone,
+  mapMemoryFacts,
+  mapRequirementHistory,
+} from "@/lib/mappers";
+import type {
+  CompareResult,
+  Lead,
+  MemoryOperationLog,
+  TimelineData,
+} from "@/lib/types";
+import { humanize } from "@/lib/utils";
+import { cx, dayTime } from "@/lib/utils/format";
 
 function MemoryWorkspace() {
   const params = useSearchParams();
-  const initialLeadId = params.get("leadId");
+  const initialLeadId = params.get("leadId") || params.get("lead");
   const { user, health } = useAuth();
+  const act = useAction();
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [selectedLeadId, setSelectedLeadId] = useState<string>(initialLeadId || "");
@@ -88,9 +58,10 @@ function MemoryWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Interactive tools
   const [retainText, setRetainText] = useState("");
-  const [recallQuery, setRecallQuery] = useState("budget changes, location, visit plans, and channel preference");
+  const [recallQuery, setRecallQuery] = useState(
+    "budget changes, location, visit plans, and channel preference"
+  );
   const [recallOut, setRecallOut] = useState<string | null>(null);
   const [reflectOut, setReflectOut] = useState<string | null>(null);
   const [correctionText, setCorrectionText] = useState("");
@@ -99,6 +70,7 @@ function MemoryWorkspace() {
   );
   const [compareRes, setCompareRes] = useState<CompareResult | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [confirmWipe, setConfirmWipe] = useState(false);
 
   const loadLeads = useCallback(async () => {
     try {
@@ -108,34 +80,43 @@ function MemoryWorkspace() {
       ]);
       setLeads(leadRes.items);
       setGlobalOps(opsRes);
-      if (!selectedLeadId && leadRes.items.length > 0) {
-        const priya = leadRes.items.find((l) => l.full_name.toLowerCase().includes("priya"));
-        setSelectedLeadId(priya ? priya.id : leadRes.items[0].id);
+      if (leadRes.items.length > 0) {
+        setSelectedLeadId((prev) => {
+          if (prev) return prev;
+          const priya = leadRes.items.find((l) =>
+            l.full_name.toLowerCase().includes("priya")
+          );
+          return priya ? priya.id : leadRes.items[0].id;
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load prospects.");
     } finally {
       setLoading(false);
     }
-  }, [selectedLeadId]);
+  }, []);
 
   const loadTimeline = useCallback(async (lid: string) => {
     if (!lid) return;
     setError(null);
     try {
-      const data = await apiFetch<TimelineData>(`/api/v1/memory/leads/${lid}/timeline`);
+      const data = await apiFetch<TimelineData>(
+        `/api/v1/memory/leads/${lid}/timeline`
+      );
       setTimeline(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load memory timeline.");
+      setError(
+        err instanceof Error ? err.message : "Failed to load memory timeline."
+      );
     }
   }, []);
 
   useEffect(() => {
-    if (user) loadLeads();
+    if (user) void loadLeads();
   }, [user, loadLeads]);
 
   useEffect(() => {
-    if (user && selectedLeadId) loadTimeline(selectedLeadId);
+    if (user && selectedLeadId) void loadTimeline(selectedLeadId);
   }, [user, selectedLeadId, loadTimeline]);
 
   async function runRetain(e: React.FormEvent) {
@@ -143,18 +124,22 @@ function MemoryWorkspace() {
     if (!selectedLeadId || !retainText.trim()) return;
     setBusyAction("retain");
     try {
-      const res = await apiFetch<{ ok: boolean; status: string; error_message?: string }>(
-        `/api/v1/memory/leads/${selectedLeadId}/retain`,
-        {
-          method: "POST",
-          body: JSON.stringify({ content: retainText.trim(), context: "manual_sales_note" }),
-        }
-      );
+      const res = await apiFetch<{
+        ok: boolean;
+        status: string;
+        error_message?: string;
+      }>(`/api/v1/memory/leads/${selectedLeadId}/retain`, {
+        method: "POST",
+        body: JSON.stringify({
+          content: retainText.trim(),
+          context: "manual_sales_note",
+        }),
+      });
       if (res.ok) setRetainText("");
       setRecallOut(
         res.ok
           ? "Retained into Hindsight bank successfully."
-          : `Retain reported status '${res.status}': ${res.error_message || "unavailable"}`
+          : `Honest failure (${res.status}): ${res.error_message || "unavailable"}`
       );
       await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
     } catch (err) {
@@ -225,18 +210,18 @@ function MemoryWorkspace() {
     if (!selectedLeadId || !correctionText.trim()) return;
     setBusyAction("correct");
     setError(null);
-    try {
+    await act(async () => {
       await apiFetch(`/api/v1/memory/leads/${selectedLeadId}/corrections`, {
         method: "POST",
-        body: JSON.stringify({ content: correctionText.trim(), action: "correction" }),
+        body: JSON.stringify({
+          content: correctionText.trim(),
+          action: "correction",
+        }),
       });
       setCorrectionText("");
       await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Correction failed.");
-    } finally {
-      setBusyAction(null);
-    }
+    }, "Correction recorded");
+    setBusyAction(null);
   }
 
   async function runCompare(e: React.FormEvent) {
@@ -263,19 +248,73 @@ function MemoryWorkspace() {
 
   async function wipeBank() {
     if (!selectedLeadId) return;
-    if (!window.confirm("Request Hindsight memory bank deletion for this prospect? An audit record will remain in PostgreSQL.")) {
-      return;
-    }
     setBusyAction("wipe");
-    try {
-      await apiFetch(`/api/v1/memory/leads/${selectedLeadId}/bank`, { method: "DELETE" });
+    await act(async () => {
+      await apiFetch(`/api/v1/memory/leads/${selectedLeadId}/bank`, {
+        method: "DELETE",
+      });
       await Promise.all([loadTimeline(selectedLeadId), loadLeads()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Bank delete failed (requires admin/manager role).");
-    } finally {
-      setBusyAction(null);
-    }
+    }, "Bank deletion requested and logged");
+    setBusyAction(null);
   }
+
+  const connected = health?.hindsight.status === "connected";
+  const requirementViews = timeline
+    ? mapRequirementHistory(timeline.requirement_changes)
+    : [];
+  const memoryViews = timeline ? mapMemoryFacts(timeline.memories) : [];
+
+  const opsColumns: Column<MemoryOperationLog>[] = [
+    {
+      header: "Operation",
+      cell: (op) => (
+        <span className="font-medium text-ink">{humanize(op.operation)}</span>
+      ),
+    },
+    {
+      header: "Status",
+      cell: (op) => (
+        <StatusBadge tone={genericStatusTone(op.status)}>
+          {humanize(op.status)}
+        </StatusBadge>
+      ),
+    },
+    {
+      header: "Bank",
+      hideMobile: true,
+      cell: (op) => (
+        <code className="text-label text-muted">
+          {op.bank_id.slice(0, 24)}…
+        </code>
+      ),
+    },
+    {
+      header: "Results",
+      cell: (op) => <span className="tabular-nums">{op.result_count}</span>,
+    },
+    {
+      header: "Latency",
+      cell: (op) => (
+        <span className="tabular-nums">
+          {op.duration_ms != null ? `${op.duration_ms} ms` : "—"}
+        </span>
+      ),
+    },
+    {
+      header: "Error / Note",
+      hideMobile: true,
+      cell: (op) => (
+        <span className="block max-w-xs truncate text-muted">
+          {op.error_message || op.query_text || "—"}
+        </span>
+      ),
+    },
+    {
+      header: "Time",
+      hideMobile: true,
+      cell: (op) => <span className="text-muted">{dayTime(op.created_at)}</span>,
+    },
+  ];
 
   return (
     <AppShell>
@@ -283,11 +322,17 @@ function MemoryWorkspace() {
         title="AI Memory — Hindsight"
         description="Per-tenant, per-prospect memory banks using official hindsight-client (retain, recall, reflect)."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             <select
+              aria-label="Select prospect memory bank"
               value={selectedLeadId}
-              onChange={(e) => setSelectedLeadId(e.target.value)}
-              className="max-w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-800"
+              onChange={(e) => {
+                setSelectedLeadId(e.target.value);
+                setCompareRes(null);
+                setRecallOut(null);
+                setReflectOut(null);
+              }}
+              className="field h-9 w-auto max-w-full min-w-0 pr-8 text-table"
             >
               {leads.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -296,340 +341,333 @@ function MemoryWorkspace() {
               ))}
             </select>
             <Button
-              variant="secondary"
               size="sm"
-              onClick={() => selectedLeadId && loadTimeline(selectedLeadId)}
+              onClick={() => selectedLeadId && void loadTimeline(selectedLeadId)}
             >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+              <RefreshCw className="size-3.5" aria-hidden /> Refresh
             </Button>
-          </div>
+          </>
         }
       />
 
       {/* Honest Hindsight connectivity status */}
-      <Card
-        className={`mb-5 p-4 ${
-          health?.hindsight.status === "connected"
-            ? "border-emerald-200 bg-emerald-50/60"
-            : "border-amber-200 bg-amber-50/70"
-        }`}
+      <section
+        className={cx(
+          "rounded-lg border px-4 py-3",
+          connected
+            ? "border-memory/40 bg-memory-soft"
+            : "border-amber-200 bg-amber-50"
+        )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm">
-            {health?.hindsight.status === "connected" ? (
-              <BrainCircuit className="h-4 w-4 text-emerald-700" />
+          <div className="flex items-center gap-2 text-body">
+            {connected ? (
+              <Brain className="size-4 text-memory-ink" aria-hidden />
             ) : (
-              <AlertTriangle className="h-4 w-4 text-amber-700" />
+              <AlertTriangle className="size-4 text-warning-ink" aria-hidden />
             )}
-            <span className="font-semibold text-slate-900">
+            <span className="font-semibold text-ink">
               Hindsight status: {humanize(health?.hindsight.status || "unknown")}
               {health?.hindsight.version ? ` v${health.hindsight.version}` : ""}
             </span>
             {health?.hindsight.endpoint ? (
-              <span className="text-xs text-slate-600">({health.hindsight.endpoint})</span>
+              <span className="text-label text-muted">
+                ({health.hindsight.endpoint})
+              </span>
             ) : null}
           </div>
           {timeline ? (
-            <code className="max-w-full break-all rounded border border-slate-200 bg-white/80 px-2 py-0.5 text-[11px] text-slate-700">
+            <code className="max-w-full break-all rounded border border-line bg-surface px-2 py-0.5 text-label text-muted">
               bank_id: {timeline.bank_id}
             </code>
           ) : null}
         </div>
-        {health?.hindsight.status !== "connected" ? (
-          <p className="mt-1.5 break-words text-xs text-amber-900">
+        {!connected ? (
+          <p className="mt-1.5 text-table text-warning-ink">
             {health?.hindsight.detail || "No live Hindsight instance reachable."}{" "}
-            LeadMind AI never fabricates Hindsight recalls — configure{" "}
-            <code className="font-mono">HINDSIGHT_API_URL</code> /{" "}
-            <code className="font-mono">HINDSIGHT_API_KEY</code> (or run{" "}
-            <code className="font-mono">infrastructure/docker-compose.hindsight.yml</code>) to
-            enable live vector/graph/temporal recall.
+            LeadMind AI never fabricates Hindsight recalls.
           </p>
         ) : null}
-      </Card>
+      </section>
 
-      {error ? (
-        <div className="mb-4">
-          <ErrorBanner message={error} />
-        </div>
-      ) : null}
+      {error ? <ErrorState message={error} retry={() => void loadLeads()} /> : null}
 
       {loading ? (
-        <LoadingState label="Loading memory banks..." />
+        <LoadingSkeleton rows={6} />
       ) : (
         <div className="space-y-6">
-          {/* Side-by-side Memory ON vs OFF comparison */}
-          <Card className="p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <GitCompare className="h-4 w-4 text-accent" />
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Mandatory Comparison: Memory Enabled vs Memory Disabled
-                </h2>
-              </div>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+          {/* Why memory matters — live dry-run comparison */}
+          <Card
+            title="Why memory matters"
+            action={
+              <span className="text-label text-muted">
                 Dry-run comparison · no DB mutation · real Hindsight recall
               </span>
-            </div>
-            <form onSubmit={runCompare} className="mb-4 flex flex-col gap-2 sm:flex-row">
+            }
+          >
+            <form
+              onSubmit={runCompare}
+              className="mb-4 flex flex-col gap-2 sm:flex-row"
+            >
               <input
+                className="field flex-1"
                 value={compareMsg}
                 onChange={(e) => setCompareMsg(e.target.value)}
-                className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-accent focus:outline-none"
                 placeholder="Enter a returning-prospect message..."
               />
-              <Button type="submit" disabled={busyAction === "compare"}>
-                {busyAction === "compare" ? "Comparing..." : "Run Comparison"}
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={busyAction === "compare"}
+              >
+                {busyAction === "compare" ? "Comparing…" : "Run Comparison"}
               </Button>
             </form>
 
             {compareRes ? (
               <div className="space-y-3">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-emerald-900">
-                        WITH MEMORY (PostgreSQL + Hindsight)
-                      </span>
-                      <Badge status="connected">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <figure className="rounded-md border-2 border-memory bg-memory-soft p-4">
+                    <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-2 text-table font-semibold text-memory-ink">
+                      <span>WITH MEMORY (PostgreSQL + Hindsight)</span>
+                      <StatusBadge tone="memory">
                         {compareRes.memory_enabled.hindsight_recalled.length > 0
-                          ? `${compareRes.memory_enabled.hindsight_recalled.length} Hindsight Recalls`
-                          : "Profile Context"}
-                      </Badge>
-                    </div>
-                    <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
+                          ? `${compareRes.memory_enabled.hindsight_recalled.length} Hindsight recalls`
+                          : "Profile context"}
+                      </StatusBadge>
+                    </figcaption>
+                    <div className="whitespace-pre-wrap text-body text-ink">
                       <SafeRichText text={compareRes.memory_enabled.reply} />
                     </div>
                     {compareRes.memory_enabled.hindsight_recalled.length > 0 ? (
-                      <div className="mt-3 border-t border-emerald-200/80 pt-2">
-                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
-                          Hindsight Units Pulled Live
-                        </div>
-                        <ul className="space-y-1 text-[11px] text-emerald-900">
-                          {compareRes.memory_enabled.hindsight_recalled.slice(0, 3).map((r, idx) => (
-                            <li key={idx} className="truncate">• {r.text}</li>
-                          ))}
+                      <div className="mt-3 border-t border-memory/25 pt-2">
+                        <p className="mb-1 text-label font-semibold text-memory-ink">
+                          Hindsight units recalled live
+                        </p>
+                        <ul className="space-y-1 text-label text-ink">
+                          {compareRes.memory_enabled.hindsight_recalled
+                            .slice(0, 3)
+                            .map((r, idx) => (
+                              <li key={idx} className="truncate">
+                                • {r.text}
+                              </li>
+                            ))}
                         </ul>
                       </div>
                     ) : null}
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-700">
-                        WITHOUT MEMORY (Stateless Baseline)
-                      </span>
-                      <Badge status="disabled">No Context</Badge>
-                    </div>
-                    <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600">
+                  </figure>
+
+                  <figure className="rounded-md border border-dashed border-slate-300 bg-surface p-4">
+                    <figcaption className="mb-2 flex items-center justify-between gap-2 text-table font-semibold text-muted">
+                      <span>WITHOUT MEMORY (Stateless Baseline)</span>
+                      <StatusBadge>No context</StatusBadge>
+                    </figcaption>
+                    <div className="whitespace-pre-wrap text-body text-muted">
                       <SafeRichText text={compareRes.memory_disabled.reply} />
                     </div>
+                  </figure>
+                </div>
+
+                {compareRes.comparison_notes.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {compareRes.comparison_notes.map((n, i) => (
+                      <span
+                        key={i}
+                        className="rounded-md border border-accent/20 bg-accent-soft px-2.5 py-1 text-label font-medium text-accent-hover"
+                      >
+                        {n}
+                      </span>
+                    ))}
                   </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {compareRes.comparison_notes.map((n, i) => (
-                    <span
-                      key={i}
-                      className="rounded-lg border border-indigo-100 bg-indigo-50 px-2.5 py-1 text-xs text-indigo-900"
-                    >
-                      {n}
-                    </span>
-                  ))}
-                </div>
+                ) : null}
               </div>
             ) : (
-              <p className="text-xs text-slate-500">
-                Select Priya Nair or Arjun Rao and click Run Comparison to inspect the exact
-                behavioral difference without mutating database records.
+              <p className="text-table text-muted">
+                Select Priya Nair or Arjun Rao and click Run Comparison to
+                inspect the behavioral difference without mutating database
+                records.
               </p>
             )}
           </Card>
 
-          {/* Retain / Recall / Reflect Tools */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <Card className="p-5 space-y-4">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Hindsight Operations (Retain / Recall / Reflect)
-              </h2>
-              <form onSubmit={runRetain} className="space-y-2">
-                <InputField
-                  label="Retain new durable fact into prospect bank"
-                  value={retainText}
-                  onChange={(e) => setRetainText(e.target.value)}
-                  placeholder="e.g. Prospect prefers east-facing units and confirmed Saturday visit."
-                />
-                <Button type="submit" size="sm" disabled={busyAction === "retain" || !retainText.trim()}>
-                  <Plus className="h-3.5 w-3.5" /> Retain Fact
-                </Button>
-              </form>
+            {/* Retain / Recall / Reflect / Correction */}
+            <Card title="Hindsight Operations (Retain / Recall / Reflect)">
+              <div className="space-y-4">
+                <form onSubmit={runRetain} className="space-y-2">
+                  <InputField
+                    label="Retain new durable fact into prospect bank"
+                    value={retainText}
+                    onChange={(e) => setRetainText(e.target.value)}
+                    placeholder="e.g. Prospect prefers east-facing units and confirmed Saturday visit."
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={busyAction === "retain" || !retainText.trim()}
+                  >
+                    <Plus className="size-3.5" aria-hidden /> Retain Fact
+                  </Button>
+                </form>
 
-              <div className="space-y-2 border-t border-slate-100 pt-4">
-                <InputField
-                  label="Recall / Reflect query"
-                  value={recallQuery}
-                  onChange={(e) => setRecallQuery(e.target.value)}
-                />
-                <div className="flex gap-2">
-                  <Button variant="secondary" size="sm" onClick={runRecall} disabled={busyAction === "recall"}>
-                    <Search className="h-3.5 w-3.5" /> Recall
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={runReflect} disabled={busyAction === "reflect"}>
-                    <Sparkles className="h-3.5 w-3.5" /> Reflect
-                  </Button>
-                </div>
-                {recallOut ? (
-                  <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-                    {recallOut}
-                  </pre>
-                ) : null}
-                {reflectOut ? (
-                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 text-xs leading-relaxed text-indigo-950">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
-                      Hindsight Reflection Synthesis
-                    </div>
-                    <SafeRichText text={reflectOut} structured />
+                <div className="space-y-2 border-t border-line pt-4">
+                  <InputField
+                    label="Recall / Reflect query"
+                    value={recallQuery}
+                    onChange={(e) => setRecallQuery(e.target.value)}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => void runRecall()}
+                      disabled={busyAction === "recall"}
+                    >
+                      <Search className="size-3.5" aria-hidden /> Recall
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => void runReflect()}
+                      disabled={busyAction === "reflect"}
+                    >
+                      <Sparkles className="size-3.5" aria-hidden /> Reflect
+                    </Button>
                   </div>
-                ) : null}
-              </div>
 
-              <div className="space-y-2 border-t border-slate-100 pt-4">
-                <form onSubmit={runCorrection} className="space-y-2">
+                  {recallOut ? (
+                    <pre className="whitespace-pre-wrap rounded-md border border-line bg-canvas p-3 text-table text-ink">
+                      {recallOut}
+                    </pre>
+                  ) : null}
+
+                  {reflectOut ? (
+                    <div className="rounded-md border border-memory/40 bg-memory-soft p-3 text-table leading-relaxed text-ink">
+                      <p className="mb-1 text-label font-semibold text-memory-ink">
+                        Hindsight reflection synthesis
+                      </p>
+                      <SafeRichText text={reflectOut} structured />
+                    </div>
+                  ) : null}
+                </div>
+
+                <form
+                  onSubmit={runCorrection}
+                  className="space-y-2 border-t border-line pt-4"
+                >
                   <InputField
                     label="Record human correction (supersedes outdated memory)"
                     value={correctionText}
                     onChange={(e) => setCorrectionText(e.target.value)}
                     placeholder="e.g. Budget is ₹75 lakh, NOT ₹70 lakh."
                   />
-                  <div className="flex items-center justify-between gap-2">
-                    <Button type="submit" variant="secondary" size="sm" disabled={!correctionText.trim()}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={busyAction === "correct" || !correctionText.trim()}
+                    >
                       Save Correction
                     </Button>
-                    <Button type="button" variant="danger" size="sm" onClick={wipeBank}>
-                      <Trash2 className="h-3.5 w-3.5" /> Delete Bank
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setConfirmWipe(true)}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden /> Delete Bank
                     </Button>
                   </div>
                 </form>
               </div>
             </Card>
 
-            {/* Requirement Evolution + Stored Memory List */}
-            <Card className="p-5">
-              <h2 className="mb-3 text-sm font-semibold text-slate-900">
-                Prospect Memory & Change Timeline
-              </h2>
+            {/* Prospect Memory & Evolution */}
+            <Card title="Prospect Memory & Change Timeline">
               {!timeline ? (
-                <EmptyState title="No prospect selected" description="Pick a prospect above." />
+                <EmptyState title="No prospect selected" />
               ) : (
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                <div className="space-y-5">
+                  <section>
+                    <h3 className="mb-2 text-label font-semibold text-muted">
                       Changed Requirements (PostgreSQL Audit)
                     </h3>
-                    {timeline.requirement_changes.length === 0 ? (
-                      <p className="text-xs text-slate-500">No requirement revisions logged yet.</p>
-                    ) : (
-                      <ul className="space-y-2">
-                        {timeline.requirement_changes.map((c) => (
-                          <li key={c.id} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
-                            <span className="font-semibold text-slate-800">{humanize(c.field_name)}:</span>{" "}
-                            <span className="text-slate-600">
-                              {c.field_name.includes("budget")
-                                ? `${formatINR(c.old_value as number)} → ${formatINR(c.new_value as number)}`
-                                : `${String(c.old_value ?? "unset")} → ${String(c.new_value ?? "unset")}`}
-                            </span>
-                            <div className="mt-0.5 text-[10px] text-slate-400">
-                              {c.reason} · {formatDateTime(c.created_at)}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                      Recalled Hindsight Memories ({timeline.memories.length})
-                    </h3>
-                    {timeline.memories.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        {timeline.hindsight_status === "success"
-                          ? "No memory units stored in this bank yet."
-                          : `Hindsight status: ${humanize(timeline.hindsight_status)}. ${timeline.hindsight_error || ""}`}
+                    {requirementViews.length === 0 ? (
+                      <p className="text-table text-muted">
+                        No requirement revisions logged yet.
                       </p>
                     ) : (
-                      <ul className="space-y-2">
-                        {timeline.memories.map((m, idx) => (
-                          <li key={m.id || idx} className="rounded-lg border border-emerald-100 bg-emerald-50/40 p-2.5 text-xs text-slate-800">
-                            {m.text}
+                      <ul className="divide-y divide-line">
+                        {requirementViews.map((c) => (
+                          <li key={c.id} className="py-2 text-table">
+                            <span className="font-semibold text-ink">
+                              {c.fieldLabel}:{" "}
+                            </span>
+                            <ChangeLine from={c.from ?? "Unset"} to={c.to} />
+                            <p className="text-label text-muted">
+                              {c.reason ? `${c.reason} · ` : ""}
+                              {dayTime(c.at)}
+                            </p>
                           </li>
                         ))}
                       </ul>
                     )}
-                  </div>
+                  </section>
+
+                  <section className="border-t border-line pt-4">
+                    <h3 className="mb-2 text-label font-semibold text-muted">
+                      Recalled Hindsight Memories ({memoryViews.length})
+                    </h3>
+                    {timeline.hindsight_status !== "success" ? (
+                      <p className="text-table text-warning-ink">
+                        Hindsight status: {humanize(timeline.hindsight_status)}.{" "}
+                        {timeline.hindsight_error || ""}
+                      </p>
+                    ) : (
+                      <MemoryEvidencePanel memories={memoryViews} />
+                    )}
+                  </section>
                 </div>
               )}
             </Card>
           </div>
 
-          {/* Operation telemetry log */}
-          <Card className="overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-3">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Real Hindsight Operation Telemetry Log
-              </h2>
-            </div>
+          <Card title="Real Hindsight Operation Telemetry Log" flush>
             {globalOps.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
-                No Hindsight operations logged yet. Run Recall, Reflect, or Compare above.
-              </div>
+              <EmptyState
+                title="No operations logged yet"
+                hint="Run Recall, Reflect, Retain, or Compare above to record real Hindsight telemetry."
+              />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500">
-                    <tr>
-                      <th className="px-4 py-2.5">Operation</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5">Bank</th>
-                      <th className="px-4 py-2.5">Results</th>
-                      <th className="px-4 py-2.5">Latency</th>
-                      <th className="px-4 py-2.5">Error / Note</th>
-                      <th className="px-4 py-2.5">Time</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {globalOps.map((op) => (
-                      <tr key={op.id}>
-                        <td className="px-4 py-2 font-medium text-slate-800">{op.operation}</td>
-                        <td className="px-4 py-2">
-                          <Badge status={op.status}>{humanize(op.status)}</Badge>
-                        </td>
-                        <td className="px-4 py-2 font-mono text-[11px] text-slate-500">
-                          {op.bank_id.slice(0, 26)}…
-                        </td>
-                        <td className="px-4 py-2 tabular-nums">{op.result_count}</td>
-                        <td className="px-4 py-2 tabular-nums">
-                          {op.duration_ms != null ? `${op.duration_ms}ms` : "—"}
-                        </td>
-                        <td className="max-w-xs truncate px-4 py-2 text-slate-500">
-                          {op.error_message || op.query_text || "—"}
-                        </td>
-                        <td className="px-4 py-2 text-slate-400">
-                          {formatDateTime(op.created_at)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                rows={globalOps}
+                columns={opsColumns}
+                caption="Hindsight operation telemetry log"
+              />
             )}
           </Card>
         </div>
       )}
+
+      <ConfirmationDialog
+        open={confirmWipe}
+        onClose={() => setConfirmWipe(false)}
+        title="Delete prospect Hindsight bank?"
+        body="This requests deletion of the external Hindsight memory bank for this prospect (requires admin or manager role). PostgreSQL audit records remain preserved."
+        confirmLabel="Delete Bank"
+        danger
+        onConfirm={() => wipeBank()}
+      />
     </AppShell>
   );
 }
 
 export default function MemoryPage() {
   return (
-    <Suspense fallback={<LoadingState label="Loading AI Memory..." />}>
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-content p-6">
+          <LoadingSkeleton rows={6} />
+        </div>
+      }
+    >
       <MemoryWorkspace />
     </Suspense>
   );

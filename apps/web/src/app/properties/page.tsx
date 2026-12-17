@@ -2,28 +2,34 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, MapPin, Plus, Sparkles } from "lucide-react";
+import { MapPin, Plus } from "lucide-react";
 
-import { AppShell } from "@/components/app-shell";
 import { useAuth } from "@/components/auth-provider";
+import { AppShell } from "@/components/layout/AppShell";
+import { PropertyMatchCard } from "@/components/properties/PropertyMatchCard";
 import {
-  Badge,
   Button,
   Card,
-  ErrorBanner,
+  EmptyState,
+  ErrorState,
   InputField,
-  LoadingState,
-  Modal,
+  LoadingSkeleton,
   PageHeader,
-} from "@/components/ui";
+  SearchInput,
+  StatusBadge,
+} from "@/components/ui/core";
+import { Modal, useAction } from "@/components/ui/overlay";
 import { apiFetch } from "@/lib/api";
+import { genericStatusTone } from "@/lib/mappers";
 import type { Lead, PropertyItem, PropertyMatch } from "@/lib/types";
-import { formatDateTime, formatINR, humanize } from "@/lib/utils";
+import { humanize } from "@/lib/utils";
+import { day, lakhFromInr } from "@/lib/utils/format";
 
 function PropertiesWorkspace() {
   const params = useSearchParams();
-  const initialLeadId = params.get("leadId") || "";
+  const initialLeadId = params.get("leadId") || params.get("lead") || "";
   const { user } = useAuth();
+  const act = useAction();
 
   const [propsList, setPropsList] = useState<PropertyItem[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -49,27 +55,32 @@ function PropertiesWorkspace() {
     setLoading(true);
     setError(null);
     try {
-      const qs = locationFilter ? `?location=${encodeURIComponent(locationFilter)}` : "";
+      const qs = locationFilter
+        ? `?location=${encodeURIComponent(locationFilter)}`
+        : "";
       const [pRes, lRes] = await Promise.all([
         apiFetch<PropertyItem[]>(`/api/v1/properties${qs}`),
         apiFetch<{ items: Lead[] }>("/api/v1/leads?page_size=100"),
       ]);
       setPropsList(pRes);
       setLeads(lRes.items);
-      if (!selectedLeadId && lRes.items[0]) setSelectedLeadId(lRes.items[0].id);
+      if (lRes.items[0]) {
+        setSelectedLeadId((prev) => prev || lRes.items[0].id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load catalogue.");
     } finally {
       setLoading(false);
     }
-  }, [locationFilter, selectedLeadId]);
+  }, [locationFilter]);
 
   useEffect(() => {
-    if (user) load();
+    if (user) void load();
   }, [user, load]);
 
   async function runMatch() {
     if (!selectedLeadId) return;
+    setError(null);
     try {
       const res = await apiFetch<PropertyMatch[]>(
         `/api/v1/properties/match/${selectedLeadId}?limit=6`
@@ -82,165 +93,164 @@ function PropertiesWorkspace() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    try {
+    await act(async () => {
       await apiFetch("/api/v1/properties", {
         method: "POST",
         body: JSON.stringify({
-          code: form.code,
-          name: form.name,
-          location: form.location,
+          code: form.code.trim(),
+          name: form.name.trim(),
+          location: form.location.trim(),
           bedrooms: Number(form.bedrooms),
           configuration: `${form.bedrooms} BHK Apartment`,
           price_min_inr: Math.round(Number(form.price_min_lakhs) * 100_000),
           price_max_inr: Math.round(Number(form.price_max_lakhs) * 100_000),
-          possession_date: form.possession_date,
-          connectivity_info: form.connectivity_info || undefined,
+          possession_date: form.possession_date.trim() || undefined,
+          connectivity_info: form.connectivity_info.trim() || undefined,
         }),
       });
       setCreateOpen(false);
       await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add property.");
-    }
+    }, "Property added to catalogue");
   }
+
+  const selectedLead = leads.find((l) => l.id === selectedLeadId) || null;
 
   return (
     <AppShell>
       <PageHeader
         title="Property Catalogue & Matching"
-        description="Fictional UrbanNest Hyderabad inventory. Recommendations are deterministic and grounded strictly in stored rows."
+        description="Deterministic Hyderabad matching grounded strictly in stored catalogue rows."
         actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" /> Add Property
+          <Button variant="primary" onClick={() => setCreateOpen(true)}>
+            <Plus className="size-4" aria-hidden /> Add Property
           </Button>
         }
       />
 
-      {error ? (
-        <div className="mb-4">
-          <ErrorBanner message={error} onRetry={load} />
-        </div>
-      ) : null}
+      {error ? <ErrorState message={error} retry={() => void load()} /> : null}
 
-      {/* Deterministic Matcher Workbench */}
-      <Card className="mb-6 border-indigo-100 bg-indigo-50/40 p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-indigo-950">
-              <Sparkles className="h-4 w-4 text-accent" />
-              Deterministic Lead Matcher
-            </h2>
-            <p className="text-xs text-slate-600">
-              Explains exact vs approximate matches and exact INR budget deltas.
-            </p>
-          </div>
+      <Card
+        title="Deterministic Lead Matcher"
+        action={
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <select
+              aria-label="Select lead to match"
               value={selectedLeadId}
               onChange={(e) => setSelectedLeadId(e.target.value)}
-              className="w-full max-w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm sm:w-auto"
+              className="field h-9 w-auto max-w-full min-w-0 pr-8 text-table"
             >
               {leads.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.full_name} ({l.bedrooms || "?"} BHK · {l.preferred_location || "Any"} ·{" "}
-                  {formatINR(l.budget_max_inr)})
+                  {l.full_name} ({l.bedrooms || "?"} BHK ·{" "}
+                  {l.preferred_location || "Any"} ·{" "}
+                  {lakhFromInr(l.budget_max_inr)})
                 </option>
               ))}
             </select>
-            <Button size="sm" onClick={runMatch}>
+            <Button variant="primary" size="sm" onClick={() => void runMatch()}>
               Match Properties
             </Button>
           </div>
-        </div>
+        }
+      >
+        <p className="text-table text-muted">
+          Explains exact vs approximate fits across budget, location, and BHK
+          with exact INR deltas.
+        </p>
 
         {matches ? (
-          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {matches.map((m) => (
-              <Card key={m.property.id} className="p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">{m.property.name}</div>
-                    <div className="text-xs text-slate-500">
-                      {m.property.location} · {m.property.configuration}
-                    </div>
-                  </div>
-                  <Badge status={m.match_type}>
-                    {humanize(m.match_type)} · {m.match_score}
-                  </Badge>
-                </div>
-                <div className="mt-2 text-xs font-semibold text-slate-800">
-                  {formatINR(m.property.price_min_inr)} – {formatINR(m.property.price_max_inr)}
-                </div>
-                <ul className="mt-2 space-y-1 text-[11px] text-emerald-700">
-                  {m.reasons.slice(0, 2).map((r, i) => (
-                    <li key={i} className="flex items-start gap-1">
-                      <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" />
-                      <span>{r}</span>
-                    </li>
-                  ))}
-                </ul>
-                {m.concerns.length > 0 ? (
-                  <p className="mt-1.5 text-[11px] text-amber-700">{m.concerns[0]}</p>
-                ) : null}
-              </Card>
-            ))}
-          </div>
+          matches.length === 0 ? (
+            <EmptyState title="No matching properties" />
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {matches.map((m) => (
+                <PropertyMatchCard
+                  key={m.property.id}
+                  match={m}
+                  lead={selectedLead}
+                />
+              ))}
+            </div>
+          )
         ) : null}
       </Card>
 
-      <div className="mb-4 flex items-center gap-2">
-        <input
+      <div className="max-w-md">
+        <SearchInput
+          label="Filter by Hyderabad area (e.g. Kondapur, Gachibowli, Kokapet)"
           value={locationFilter}
-          onChange={(e) => setLocationFilter(e.target.value)}
-          placeholder="Filter by Hyderabad area (e.g. Kondapur, Gachibowli, Kokapet)..."
-          className="w-full max-w-md rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-accent focus:outline-none"
+          onChange={setLocationFilter}
         />
       </div>
 
       {loading ? (
-        <LoadingState label="Loading property catalogue..." />
+        <LoadingSkeleton rows={6} />
+      ) : propsList.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="No properties found"
+            hint="Clear the location filter or add a property listing."
+          />
+        </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {propsList.map((p) => (
-            <Card key={p.id} className="flex flex-col justify-between p-5">
+            <Card key={p.id} className="flex flex-col justify-between">
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] font-medium text-slate-400">{p.code}</div>
-                    <h3 className="text-sm font-semibold text-slate-900">{p.name}</h3>
+                  <div className="min-w-0">
+                    <p className="text-label text-muted">{p.code}</p>
+                    <h3 className="font-semibold text-ink">{p.name}</h3>
                   </div>
-                  <Badge status={p.availability_status}>{humanize(p.availability_status)}</Badge>
+                  <StatusBadge tone={genericStatusTone(p.availability_status)}>
+                    {humanize(p.availability_status)}
+                  </StatusBadge>
                 </div>
-                <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-600">
-                  <MapPin className="h-3.5 w-3.5 text-slate-400" />
+
+                <p className="mt-2 flex items-center gap-1.5 text-table text-muted">
+                  <MapPin className="size-3.5 shrink-0" aria-hidden />
                   <span>
                     {p.location} · {p.configuration}
                   </span>
-                </div>
-                <div className="mt-2 text-base font-semibold text-slate-900 tabular-nums">
-                  {formatINR(p.price_min_inr)} – {formatINR(p.price_max_inr)}
-                </div>
-                <p className="mt-2 text-xs text-slate-600">{p.connectivity_info}</p>
-                <div className="mt-3 flex flex-wrap gap-1">
-                  {p.amenities_json.slice(0, 5).map((a) => (
-                    <Badge key={a}>{a}</Badge>
-                  ))}
-                </div>
+                </p>
+
+                <p className="mt-2 text-section font-semibold tabular-nums text-ink">
+                  {lakhFromInr(p.price_min_inr)} – {lakhFromInr(p.price_max_inr)}
+                </p>
+
+                {p.connectivity_info ? (
+                  <p className="mt-2 text-table text-muted">
+                    {p.connectivity_info}
+                  </p>
+                ) : null}
+
+                {p.amenities_json.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    {p.amenities_json.slice(0, 5).map((a) => (
+                      <StatusBadge key={a}>{a}</StatusBadge>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[10px] text-slate-400">
+
+              <p className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-label text-muted">
                 <span>Possession: {p.possession_date || "Verify"}</span>
                 <span>
-                  {p.is_demo_data ? "Demo · " : ""}Verified {formatDateTime(p.last_verified_at)}
+                  {p.is_demo_data ? "Demo · " : ""}Verified {day(p.last_verified_at)}
                 </span>
-              </div>
+              </p>
             </Card>
           ))}
         </div>
       )}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Add Property">
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Add Property"
+      >
         <form onSubmit={handleCreate} className="space-y-3.5">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <InputField
               label="Code *"
               value={form.code}
@@ -261,10 +271,12 @@ function PropertiesWorkspace() {
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             required
           />
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <InputField
               label="Bedrooms"
               type="number"
+              min={1}
+              max={10}
               value={form.bedrooms}
               onChange={(e) => setForm({ ...form, bedrooms: e.target.value })}
               required
@@ -273,32 +285,40 @@ function PropertiesWorkspace() {
               label="Min (₹ Lakhs)"
               type="number"
               value={form.price_min_lakhs}
-              onChange={(e) => setForm({ ...form, price_min_lakhs: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, price_min_lakhs: e.target.value })
+              }
               required
             />
             <InputField
               label="Max (₹ Lakhs)"
               type="number"
               value={form.price_max_lakhs}
-              onChange={(e) => setForm({ ...form, price_max_lakhs: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, price_max_lakhs: e.target.value })
+              }
               required
             />
           </div>
           <InputField
             label="Possession date"
             value={form.possession_date}
-            onChange={(e) => setForm({ ...form, possession_date: e.target.value })}
+            onChange={(e) =>
+              setForm({ ...form, possession_date: e.target.value })
+            }
           />
           <InputField
             label="Connectivity notes"
             value={form.connectivity_info}
-            onChange={(e) => setForm({ ...form, connectivity_info: e.target.value })}
+            onChange={(e) =>
+              setForm({ ...form, connectivity_info: e.target.value })
+            }
           />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
-              Cancel
+            <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary">
+              Add Property
             </Button>
-            <Button type="submit">Add Property</Button>
           </div>
         </form>
       </Modal>
@@ -308,7 +328,13 @@ function PropertiesWorkspace() {
 
 export default function PropertiesPage() {
   return (
-    <Suspense fallback={<LoadingState label="Loading properties..." />}>
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-content p-6">
+          <LoadingSkeleton rows={6} />
+        </div>
+      }
+    >
       <PropertiesWorkspace />
     </Suspense>
   );
