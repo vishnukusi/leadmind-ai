@@ -1,98 +1,221 @@
 # LeadMind AI
 
-**Memory-powered AI sales lead management and intelligent follow-up agent for residential real estate.**
+<p align="center">
+  <strong>Remember every buyer. Understand every change. Make every follow-up count.</strong>
+</p>
 
-> *"We are not building a system that sends more follow-up messages. We are building a system that knows why, when, and how to follow up with each individual prospect."*
+<p align="center">
+  A persistent-memory AI sales agent for residential real-estate teams.
+</p>
 
-Built around **UrbanNest Realty** (clearly labeled **fictional Hyderabad residential real estate demo data**) with **Hindsight Cloud `v1.3.0` by Vectorize** for persistent contextual memory, **Groq `qwen/qwen3.8-27b`** for structured LLM reasoning, and **PostgreSQL 16** as the authoritative transactional database.
+---
 
-## The Business Problem
-High-intent residential real estate enquiries arrive across website forms, portals, ads, and WhatsApp. Without persistent memory:
-1. Salespeople forget prior conversations and promised brochures/payment plans.
-2. Prospects repeat their budget, bedrooms, and preferred locality on every follow-up.
-3. Revised requirements (e.g., `Gachibowli → Kokapet`, `₹70L → ₹75L`) silently overwrite history or stay stale.
-4. Hot leads ready for a site visit or negotiation are handed to humans without a usable briefing.
+LeadMind AI helps real-estate teams maintain continuity across long-running buyer conversations. It remembers relevant context, tracks evolving requirements, prepares grounded property recommendations and follow-ups, and gives human sales representatives a useful handoff brief.
 
-## Architecture (Modular Monolith)
+The project is demonstrated with **UrbanNest Realty**, a fictional Hyderabad real-estate business and clearly labeled demo dataset. The hackathon team is **Meelos**.
+
+> **Core idea:** We are not building a system that sends more follow-up messages. We are building a system that knows why, when, and how to follow up with each individual prospect.
+
+## Why this matters
+
+Real-estate enquiries often span multiple calls and messages. A buyer may share a budget, preferred locality, bedroom count, timeline, and concerns—and later change some of them. When that context is lost:
+
+- Buyers have to repeat information they already shared.
+- Sales representatives can miss commitments and follow-ups.
+- Old requirements can be mistaken for current preferences.
+- Human handoffs lack the context needed to continue the conversation.
+
+LeadMind AI is designed to preserve that context and turn it into a useful next action.
+
+## What LeadMind does
+
+- **Persistent buyer memory:** retains and recalls relevant conversational context across sessions using Hindsight.
+- **Requirement evolution:** records structured changes—such as Gachibowli to Kokapet—without erasing the history of what changed.
+- **Grounded property matching:** matches buyers against the configured property catalogue and surfaces budget differences rather than inventing availability.
+- **Contextual follow-ups:** prepares follow-up actions using buyer context, with approval and contact-policy controls.
+- **Human handoffs:** prepares a briefing with current requirements, changes, pending promises, and recalled context.
+- **Sales workspace:** provides a dashboard for leads, conversations, memory, follow-ups, properties, handoffs, analytics, and settings.
+
+## Product walkthrough
+
+A typical buyer journey in the UrbanNest demo:
+
+1. Arjun Rao enquires about a 3-BHK home in Gachibowli with a budget of ₹85 lakh.
+2. In a later conversation, he changes his preferred location to Kokapet.
+3. LeadMind recalls the earlier context and the updated preference instead of starting discovery from scratch.
+4. The property matcher uses the current requirements and explains any budget mismatch.
+5. A follow-up can be prepared for approval, or the conversation can be handed to a human advisor with a contextual briefing.
+
+All people, properties, conversations, and business records in this walkthrough are fictional demonstration data.
+
+## Architecture
+
+LeadMind AI uses a modular-monolith backend, a separate web frontend, a background worker, a transactional database, and a dedicated persistent-memory service.
+
 ```text
-Prospect / Sales Dashboard (Next.js 15, React, TypeScript, Tailwind, Recharts)
-        │  REST /api/v1 (JWT + HttpOnly Cookie + CSRF + RBAC + Tenant Isolation)
-        ▼
-FastAPI Modular Monolith (backend/app/)
-        ├── PostgreSQL 16 (SQLAlchemy 2.x, Alembic, Psycopg 3) — System of Record
-        │       18 tables incl. immutable lead_requirement_history & memory_operation_logs
-        └── Agent Orchestrator (backend/app/agents/) — Validated Pydantic Tools Only
-                ├── Hindsight Memory (hindsight-client==1.3.2, Cloud v1.3.0)
-                │       Bank per prospect: org_{org_id_hex}__lead_{lead_id_hex}
-                ├── LLM Provider Abstraction (Groq qwen/qwen3.8-27b, Retry-After 429)
-                ├── Deterministic Property Matcher (grounded catalogue + INR deltas)
-                ├── Follow-up Decision Engine & Worker (worker/worker.py)
-                ├── Human Handoff Briefing Generator
-                └── Messaging Adapter (Simulated inbox + Official WhatsApp HMAC webhook)
+Next.js 15 / React 19 dashboard
+            |
+            | REST API (cookie session + CSRF)
+            v
+       FastAPI backend
+            |
+    +-------+-------------------+
+    |                           |
+    v                           v
+PostgreSQL 16              Agent orchestration
+(system of record)              |
+    |                 +---------+-----------+
+    |                 |         |           |
+    |                 v         v           v
+    |              Hindsight   Groq     Domain tools
+    |              memory      LLM      & policies
+    |                 |         |           |
+    +-----------------+---------+-----------+
+                      |
+                      v
+             Follow-up / handoff
+                background worker
 ```
-**Key architectural boundaries**: Frontend never touches PostgreSQL directly; every query is scoped by `organization_id`; LLM has zero arbitrary SQL/code execution; ungrounded property claims are flagged; Hindsight outages and LLM rate limits are surfaced honestly without fabricating memory recalls.
 
-## Quick Start (Verified Demo Commands)
+### Technology
+
+| Layer | Technology | Responsibility |
+| --- | --- | --- |
+| Web | Next.js 15, React 19, TypeScript, Tailwind CSS | Sales workspace and user interaction |
+| API | FastAPI, Python | Authentication, REST endpoints, orchestration |
+| Data | PostgreSQL 16, SQLAlchemy 2.x, Alembic | Authoritative structured CRM state and audit history |
+| Validation | Pydantic v2 | Typed API contracts and validated agent tool inputs |
+| Persistent memory | Hindsight Cloud, official Python client | Retain, recall, and reflect over conversational context |
+| LLM | Groq, OpenAI-compatible provider interface | Language understanding and response generation |
+| Worker | Python background worker | Scheduled follow-ups and outbound processing |
+| Tests | Pytest, Playwright, Ruff, ESLint, TypeScript | Backend, frontend, and end-to-end verification |
+
+## An important architectural distinction
+
+**PostgreSQL is the source of truth for structured business state. Hindsight is the source of persistent conversational context.**
+
+PostgreSQL stores structured lead requirements, requirement history, consent and opt-out state, tasks, appointments, properties, handoffs, and audit events. Hindsight retains and retrieves conversational facts, preferences, objections, promises, and other contextual information.
+
+A memory recall does not silently overwrite structured CRM fields. Changes pass through validation and are recorded in requirement history.
+
+## Safety and reliability principles
+
+- Tenant-scoped data access; organization ownership is checked before lead operations.
+- Prospect-specific Hindsight memory banks and organization/lead tags.
+- Validated Pydantic tools; the LLM is not given arbitrary SQL or code execution.
+- Structured property matching is grounded in the configured catalogue.
+- Follow-ups include approval, frequency, and opt-out safeguards.
+- External provider failures are surfaced honestly; the system must not pretend a memory was recalled when Hindsight is unavailable.
+- Frontend authentication uses HttpOnly cookies and CSRF protection; browser code does not store bearer tokens in local storage.
+- Demo data is fictional. Do not put real customer information or production credentials in this repository.
+
+See [Security](docs/SECURITY.md), [Architecture](docs/ARCHITECTURE.md), and [Known Issues](docs/KNOWN_ISSUES.md).
+
+## Quick start
+
+### Prerequisites
+
+- Python 3.12+
+- Node.js 20+ and npm
+- Docker with Docker Compose
+- Optional: Hindsight Cloud API credentials and a Groq API key for live AI functionality
+
+### 1. Clone and configure
+
 ```bash
-# 1. Start PostgreSQL 16 (does not reset existing data)
-cd /Users/gunavishnu/.gemini/antigravity/scratch/leadmind-ai
+git clone https://github.com/vishnukusi/leadmind-ai.git
+cd leadmind-ai
+cp .env.example .env
+```
+
+Edit `.env` and set a strong local `SECRET_KEY`. For live memory and LLM features, configure `HINDSIGHT_API_KEY` and `LLM_API_KEY`. Never commit `.env` or share credentials.
+
+### 2. Start PostgreSQL
+
+```bash
 docker compose up -d db
-
-# 2. Configure .env (never commit .env!)
-#    cp .env.example .env
-#    Set SECRET_KEY, HINDSIGHT_API_URL=https://api.hindsight.vectorize.io,
-#    HINDSIGHT_API_KEY, LLM_API_KEY (Groq), LLM_MODEL=qwen/qwen3.8-27b.
-#    For strict live demos (no silent fallback on 429): ALLOW_DETERMINISTIC_FALLBACK=false
-
-# 3. Migrate & idempotently seed UrbanNest Realty demo data (skips if already seeded)
-cd backend
-.venv/bin/alembic upgrade head
-.venv/bin/python -m app.db.seed
-
-# 4. Run FastAPI backend (port 8000)
-.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-In a second terminal, start the Next.js frontend:
+
+### 3. Install backend dependencies and migrate
+
+The backend dependency manifest is maintained in `backend/requirements*.txt` / the backend project configuration in this repository. Create an isolated virtual environment and install the repository's backend dependencies before running migrations.
+
 ```bash
-cd /Users/gunavishnu/.gemini/antigravity/scratch/leadmind-ai/apps/web
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+# Install the backend dependencies using the manifest present in this checkout.
+alembic upgrade head
+python -m app.db.seed
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 4. Start the frontend
+
+In a second terminal:
+
+```bash
+cd apps/web
+npm ci
 npm run dev
 ```
-*(Or production standalone mode: `npm run build && cp -r .next/static .next/standalone/.next/static && HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js`.)*
 
-Open `http://127.0.0.1:3000/login` and click **Fill Demo** (`admin@urbannest-demo.example.com` / `UrbanNestDemo!2026`).
+Open [http://localhost:3000/login](http://localhost:3000/login).
 
-## Pre-Demo Verification
+The seeded UrbanNest demo workspace and accounts are fictional. Use the demo credentials configured by your local `.env` / seed settings; do not reuse demo credentials in production.
+
+## Verification
+
+From the repository root, the documented verification entry point is:
+
 ```bash
-# Check live PostgreSQL + Hindsight Cloud v1.3.0 + Groq health
-curl -sS http://127.0.0.1:8000/api/v1/health | python3 -m json.tool
-
-# Run deterministic offline verification (Ruff, PG16 pytest, ESLint, TS, build, Docker Compose)
 ./scripts/verify_all.sh
-
-# Run live external integration test (auto-deletes its temporary Hindsight banks)
-cd backend && .venv/bin/pytest -m live -v -s --tb=short
 ```
 
-## Verified Capabilities vs Honest Limitations
-| Area | Status | Notes |
-| --- | --- | --- |
-| **PostgreSQL CRM & Pipeline** | Verified (Live PG16) | 18 app tables, immutable `lead_requirement_history`, Kanban, soft-archive RBAC |
-| **Hindsight Cloud `v1.3.0`** | Verified (Live) | `retain`, cross-session `recall`, `reflect`, `list_memories`, bank isolation, empty-bank 404 fix, `delete_bank` |
-| **Groq `qwen/qwen3.8-27b`** | Verified (Live) | Qualification, grounding checks, prompt-injection refusal, HTTP 429 `Retry-After` backoff |
-| **Strict No-Silent-Fallback Mode** | Verified (Live) | Local demo `.env` sets `ALLOW_DETERMINISTIC_FALLBACK=false` |
-| **Safe Chat Formatting** | Verified (Playwright) | Pure-React `SafeRichText` renders `**bold**` & structured reflections without `dangerouslySetInnerHTML` |
-| **Messaging Inbox** | Simulated (Labeled) | Standalone demo channel; WhatsApp webhook HMAC + dedup tested offline, Meta creds not connected (`KI-004`) |
-| **Groq Free-Tier Rate Limit** | Known Limit (`KI-009`) | 1,000 OTPM (~2 full turns/min); space turns ~20–25s apart or upgrade Groq tier |
-| **Remote GitHub Actions / Cloud** | Unverified (`KI-008`) | `gh` CLI not installed & cloud accounts not connected; verify Actions at repo URL |
-| **Band AI Desktop** | External (`KI-005`) | Workflow documented in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md); app not installed locally |
+Frontend checks can also be run independently:
+
+```bash
+cd apps/web
+npm ci
+npm run lint
+npm run typecheck
+npm run build
+npm run test:e2e
+```
+
+Backend offline and live-provider tests are described in [Testing](docs/TESTING.md). Live tests require configured external credentials and should not be treated as ordinary offline CI tests.
+
+## Demo and deployment
+
+- [Demo script](docs/DEMO_SCRIPT.md) — concise pitch and longer walkthrough.
+- [Deployment guide](docs/DEPLOYMENT.md) — staging/production configuration and operational notes.
+- [Demo readiness checklist](docs/DEMO_CHECKLIST.md) — last-mile checks before presenting.
+- [Submission guide](docs/SUBMISSION_GUIDE.md) — hackathon deliverables and evidence checklist.
+
+**Integration honesty:** the messaging inbox is simulated unless a real WhatsApp Business Cloud account has been configured and verified. A working staging URL or passing CI does not, by itself, prove live Hindsight/Groq connectivity. Check the application's health/settings views and run the live integration tests before claiming live-provider status.
 
 ## Documentation
-- [Demo Script (60s + 3-min)](docs/DEMO_SCRIPT.md)
-- [Hindsight Memory Design](docs/HINDSIGHT_MEMORY_DESIGN.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Known Issues & Limits](docs/KNOWN_ISSUES.md)
-- [Testing Report](docs/TESTING.md)
-- [Phase Tracker](docs/PHASE_TRACKER.md)
-- [Deployment Guide](docs/DEPLOYMENT.md)
-- [Security](docs/SECURITY.md)
-- [Development Guide & Band AI](docs/DEVELOPMENT_GUIDE.md)
+
+| Document | What it covers |
+| --- | --- |
+| [Architecture](docs/ARCHITECTURE.md) | Components, boundaries, repository layout |
+| [Hindsight memory design](docs/HINDSIGHT_MEMORY_DESIGN.md) | Memory model, bank isolation, retain/recall/reflect |
+| [Security](docs/SECURITY.md) | Authentication, tenant isolation, agent safety, operational risks |
+| [Testing](docs/TESTING.md) | Test strategy and recorded verification evidence |
+| [Known issues](docs/KNOWN_ISSUES.md) | External dependencies, limitations, and open work |
+| [Development guide](docs/DEVELOPMENT_GUIDE.md) | Local development and team workflow |
+| [Phase tracker](docs/PHASE_TRACKER.md) | Delivery status and milestones |
+| [Deployment](docs/DEPLOYMENT.md) | Environment setup and deployment guidance |
+| [Demo script](docs/DEMO_SCRIPT.md) | Judge-facing product walkthrough |
+| [Demo checklist](docs/DEMO_CHECKLIST.md) | Final pre-demo validation |
+| [Submission guide](docs/SUBMISSION_GUIDE.md) | Hackathon submission preparation |
+
+## Team
+
+**Meelos** — HackWithHyderabad 4.0
+
+Project repository: [github.com/vishnukusi/leadmind-ai](https://github.com/vishnukusi/leadmind-ai)
+
+---
+
+*Built to make every buyer conversation count.*
