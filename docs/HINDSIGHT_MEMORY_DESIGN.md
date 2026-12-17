@@ -1,6 +1,6 @@
 # Hindsight Persistent Memory Design
 
-> **Verified Live**: Tested end-to-end against **Hindsight Cloud `v1.3.0`** (`https://api.hindsight.vectorize.io`) with official SDK **`hindsight-client==1.3.2`**.
+> **Integration verification**: The adapter and live test scenario were previously tested against **Hindsight Cloud `v1.3.0`** (`https://api.hindsight.vectorize.io`) with official SDK **`hindsight-client==1.3.2`**. The current Render staging service is not yet connected: `HINDSIGHT_ENABLED` is disabled there and the Hindsight API URL/key are not configured. Do not treat staging memory as live until credentials are configured and the health check plus retain/recall/reflect scenario pass.
 
 ## Why Hindsight Matters Alongside PostgreSQL
 LeadMind AI separates authoritative state from episodic conversational memory:
@@ -32,5 +32,5 @@ Every `aretain`, `arecall`, and `areflect` call also attaches `tags=["org:{org_i
 - **Telemetry & Outages**: Every operation writes a real `memory_operation_logs` row (`operation`, `status`, `result_count`, `duration_ms`, `error_message`). If Hindsight becomes unreachable, LeadMind AI reports `memory_used=false`, surfaces a visible warning banner, and never fabricates memories.
 
 ## Deployment Modes
-- **Hindsight Cloud (Active in Demo)**: `HINDSIGHT_ENABLED=true`, `HINDSIGHT_API_URL=https://api.hindsight.vectorize.io`, `HINDSIGHT_API_KEY=...`, `HINDSIGHT_TIMEOUT_SECONDS=45`.
+- **Hindsight Cloud (requires environment configuration)**: Set `HINDSIGHT_ENABLED=true`, `HINDSIGHT_API_URL=https://api.hindsight.vectorize.io`, provide `HINDSIGHT_API_KEY` as a secret, and set `HINDSIGHT_TIMEOUT_SECONDS=45`. The current staging environment still needs these values configured before Hindsight can be enabled safely.
 - **Self-Hosted Optional Blueprint**: `docker compose -f infrastructure/docker-compose.hindsight.yml up -d` (defaults to `qwen/qwen3.8-27b`, recommends >=2 GB RAM).
