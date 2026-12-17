@@ -37,7 +37,18 @@ def seed_urbannest_demo(db: Session) -> dict[str, int]:
 
     org = db.scalar(select(Organization).where(Organization.slug == "urbannest-realty-demo"))
     if org is not None:
-        return {"skipped_existing": 1}
+        if settings.app_env in ("staging", "production") and not settings.demo_admin_password:
+            raise RuntimeError("DEMO_ADMIN_PASSWORD must be explicitly configured to seed demo accounts in staging/production.")
+        demo_password = settings.demo_admin_password or "UrbanNestDemo!2026"
+        admin = db.scalar(select(User).where(User.organization_id == org.id, User.email == settings.demo_admin_email.lower()))
+        if admin is None:
+            admin = User(organization_id=org.id, email=settings.demo_admin_email.lower(), full_name="Aarav Mehta", password_hash=hash_password(demo_password), role="admin", is_active=True)
+            db.add(admin)
+        else:
+            admin.password_hash = hash_password(demo_password)
+            admin.is_active = True
+        db.commit()
+        return {"skipped_existing": 1, "demo_admin_ready": 1}
 
     org = Organization(
         name="UrbanNest Realty (Demo)",
@@ -57,9 +68,9 @@ def seed_urbannest_demo(db: Session) -> dict[str, int]:
     db.add(org)
     db.flush()
 
-    if settings.app_env == "production" and not settings.demo_admin_password:
+    if settings.app_env in ("staging", "production") and not settings.demo_admin_password:
         raise RuntimeError(
-            "Refusing to seed demo accounts in production without explicit DEMO_ADMIN_PASSWORD."
+            "Refusing to seed demo accounts in staging/production without explicit DEMO_ADMIN_PASSWORD."
         )
     demo_password = settings.demo_admin_password or "UrbanNestDemo!2026"
     demo_pw_hash = hash_password(demo_password)
@@ -819,6 +830,10 @@ def seed_urbannest_demo(db: Session) -> dict[str, int]:
 
 
 def main() -> None:
+    settings = get_settings()
+    if not settings.seed_demo_data:
+        print("Demo seeding is disabled (SEED_DEMO_DATA=false).")
+        return
     session_factory = get_session_factory()
     with session_factory() as db:
         result = seed_urbannest_demo(db)
