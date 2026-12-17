@@ -11,7 +11,7 @@ services:
     branch: main
     autoDeploy: false
     healthCheckPath: /health/ready
-    preDeployCommand: alembic upgrade head
+    preDeployCommand: alembic upgrade head && python -m app.db.seed
     envVars:
       - key: APP_ENV
         value: staging
@@ -60,7 +60,9 @@ services:
       - key: ALLOW_DETERMINISTIC_FALLBACK
         value: "false"
       - key: SEED_DEMO_DATA
-        value: "false"
+        value: "true"
+      - key: DEMO_ADMIN_PASSWORD
+        sync: false
       - key: SIMULATED_CHANNEL_ENABLED
         value: "true"
       - key: WHATSAPP_ENABLED

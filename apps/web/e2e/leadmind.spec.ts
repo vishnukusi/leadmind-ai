@@ -54,8 +54,7 @@ test("LeadMind AI redesigned frontend full integration and regression suite", as
   await page.locator("form").getByRole("button", { name: "Sign In" }).click();
   await expect(page.getByText(/Invalid workspace, email, or password/i)).toBeVisible();
 
-  await page.getByRole("button", { name: "Fill Demo" }).click();
-  await page.locator("form").getByRole("button", { name: "Sign In" }).click();
+  await page.getByRole("button", { name: "Try demo" }).click();
 
   // 2. Overview dashboard & demo labeling + zero localStorage token persistence
   await page.waitForURL((u) => u.pathname === "/");

@@ -61,17 +61,39 @@ export default function LoginPage() {
     }
   }
 
-  function fillDemo() {
+  async function signInWithDemo() {
+    const demo = {
+      organization_slug: "urbannest-realty-demo",
+      email: "admin@urbannest-demo.example.com",
+      password: "UrbanNestDemo!2026",
+    };
     setMode("login");
-    setWorkspaceSlug("urbannest-realty-demo");
-    setEmail("admin@urbannest-demo.example.com");
-    setPassword("UrbanNestDemo!2026");
+    setWorkspaceSlug(demo.organization_slug);
+    setEmail(demo.email);
+    setPassword(demo.password);
     setError(null);
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ user: User; organization: Organization }>(
+        "/api/v1/auth/login",
+        { method: "POST", body: JSON.stringify(demo) }
+      );
+      setSession(res.user, res.organization);
+      router.replace("/");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "The demo workspace is unavailable. Please try again shortly."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <main className="grid min-h-dvh lg:grid-cols-2">
-      <section className="flex flex-col justify-center gap-6 bg-ink px-6 py-10 text-white lg:px-16">
+      <section className="relative flex flex-col justify-center gap-7 overflow-hidden bg-ink px-7 py-12 text-white sm:px-12 lg:px-20">
         <div className="flex items-center gap-2.5">
           <span className="flex size-8 items-center justify-center rounded-md bg-memory text-white">
             <Brain aria-hidden className="size-4" />
@@ -79,7 +101,7 @@ export default function LoginPage() {
           <span className="font-semibold tracking-tight">LeadMind AI</span>
         </div>
 
-        <h1 className="max-w-[18ch] text-display font-semibold">
+        <h1 className="max-w-[16ch] text-display font-semibold leading-tight tracking-tight">
           Remember every buyer, across every conversation.
         </h1>
 
@@ -101,8 +123,8 @@ export default function LoginPage() {
         </div>
       </section>
 
-      <section className="flex items-center justify-center bg-surface px-6 py-10">
-        <div className="w-full max-w-sm space-y-5">
+      <section className="flex items-center justify-center bg-[#f7f8fc] px-6 py-12 sm:px-10">
+        <div className="w-full max-w-[410px] space-y-6">
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
               <button
@@ -140,7 +162,7 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <h2 className="text-page font-semibold text-ink">
+            <h2 className="text-page font-semibold tracking-tight text-ink">
               {mode === "login" ? "Sign in" : "Create workspace"}
             </h2>
             <p className="mt-1 text-table text-muted">
@@ -255,16 +277,14 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="rounded-md border border-line bg-canvas p-3">
+          <div className="rounded-xl border border-line bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0 text-label">
-                <p className="font-semibold text-ink">Fictional demo account</p>
-                <p className="truncate text-muted">
-                  urbannest-realty-demo · admin@urbannest-demo.example.com
-                </p>
+                <p className="font-semibold text-ink">Explore the demo workspace</p>
+                <p className="mt-1 text-muted">Open the sample real-estate workspace with fictional buyer data.</p>
               </div>
-              <Button size="sm" onClick={fillDemo}>
-                Fill Demo
+              <Button size="sm" onClick={signInWithDemo} disabled={submitting}>
+                {submitting ? "Opening…" : "Try demo"}
               </Button>
             </div>
           </div>

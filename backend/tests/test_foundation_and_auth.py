@@ -58,6 +58,22 @@ def test_auth_lifecycle_and_invalid_credentials(client: TestClient) -> None:
     assert other.json()["organization"]["id"] != auth["org"]["id"]
 
 
+def test_fictional_demo_seed_creates_login(client: TestClient, db_session) -> None:
+    from app.db.seed import seed_urbannest_demo
+
+    result = seed_urbannest_demo(db_session)
+    assert result["organizations"] == 1
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "organization_slug": "urbannest-realty-demo",
+            "email": "admin@urbannest-demo.example.com",
+            "password": "UrbanNestDemo!2026",
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
 def test_tenant_isolation_prevents_cross_org_access(client: TestClient) -> None:
     org_a = register_and_login(client, org_name="Org A Realty", email="a@org-a.example.com")
     org_b = register_and_login(client, org_name="Org B Realty", email="b@org-b.example.com")
