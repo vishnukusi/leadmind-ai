@@ -58,7 +58,6 @@ def test_auth_lifecycle_and_invalid_credentials(client: TestClient) -> None:
     assert other.json()["organization"]["id"] != auth["org"]["id"]
 
 
-
 def test_fictional_demo_seed_creates_login(client: TestClient, db_session) -> None:
     from app.db.seed import seed_urbannest_demo
 
