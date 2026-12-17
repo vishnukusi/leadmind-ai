@@ -199,6 +199,9 @@ Backend offline and live-provider tests are described in [Testing](docs/TESTING.
 | Document | What it covers |
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | Components, boundaries, repository layout |
+| [Agent design](docs/AGENT_DESIGN.md) | Agent orchestration and tool boundaries |
+| [API reference](docs/API_REFERENCE.md) | Backend API surface and contracts |
+| [Database design](docs/DATABASE_DESIGN.md) | Data model and persistence design |
 | [Hindsight memory design](docs/HINDSIGHT_MEMORY_DESIGN.md) | Memory model, bank isolation, retain/recall/reflect |
 | [Security](docs/SECURITY.md) | Authentication, tenant isolation, agent safety, operational risks |
 | [Testing](docs/TESTING.md) | Test strategy and recorded verification evidence |
