@@ -18,7 +18,8 @@
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/Data-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Memory](https://img.shields.io/badge/Memory-Hindsight-7357C8)](https://vectorize.io/)
+[![Memory](https://img.shields.io/badge/Long--term%20memory-Hindsight-7357C8)](https://vectorize.io/)
+[![Engineering](https://img.shields.io/badge/Engineering-Agent--assisted%20reviews-6B7CFF)](#agentic-ai-in-the-way-we-built-leadmind)
 [![Team](https://img.shields.io/badge/Built%20by-Meelos-FF8A4C)](#team)
 
 <br/>
@@ -140,6 +141,39 @@ flowchart TB
 
 **A memory recall does not silently overwrite CRM facts.** Structured changes go through application validation and are recorded in the CRM history.
 
+### Why we chose Hindsight — memory that compounds over time
+
+Hindsight is not a decorative chatbot feature in LeadMind. It provides the long-term conversational memory layer that makes a buyer relationship usable across many separate interactions.
+
+A typical CRM can store a buyer's latest budget and preferred location. Hindsight helps LeadMind recover the *story behind those fields*: why the buyer changed locations, which trade-offs they discussed, what objections came up, what the advisor promised, and what should be remembered before the next conversation.
+
+**The Hindsight capabilities that matter most in this project**
+
+| Capability | How LeadMind uses it | Practical value |
+|---|---|---|
+| **Retain** | Stores distilled, durable buyer facts and conversation context in a prospect-specific memory bank. | Advisors don't have to reconstruct a buyer's history from long message threads. |
+| **Recall** | Retrieves context relevant to the current buyer question or incoming message. | The agent can respond with continuity instead of treating every message as a first conversation. |
+| **Reflect** | Synthesizes retained facts into a concise, advisor-ready view. | Helps surface evolving preferences, objections, promises, and next steps without manually rereading everything. |
+| **Observations** | Lets Hindsight derive useful observations from retained experiences. | Repeated signals and changing preferences can become easier to recognize over time. |
+
+**An example:** a buyer first asks for a 3-BHK in Gachibowli, later moves their preference to Kokapet, and then asks whether a previously discussed budget still works. PostgreSQL remains authoritative for the current approved requirement and its change history. Hindsight can recall the earlier conversation and explain the context behind the change. The agent can then use both sources to prepare a grounded next step.
+
+#### How this improves project efficiency
+
+- **Less repeated discovery:** relevant preferences and prior discussions can be recalled instead of asking the buyer to repeat them.
+- **Faster handoffs:** an advisor can start from a synthesized buyer story, including unresolved questions and commitments.
+- **Better continuity:** context survives across sessions rather than depending on one chat window or the latest message.
+- **More focused agent prompts:** the orchestrator can retrieve relevant memories instead of sending an entire conversation history every time.
+- **Correctable memory:** human corrections are recorded and can supersede outdated retained facts.
+
+#### Isolation and trust boundaries
+
+LeadMind creates a Hindsight bank per organization-and-prospect pair, using the format `org_{organization_id_hex}__lead_{lead_id_hex}`. Calls are made only after the backend verifies tenant ownership, and include organization and lead tags. PostgreSQL remains the system of record for structured requirements, consent, ownership, tasks, and audit history. Hindsight recall never silently overwrites those records.
+
+Hindsight is an external dependency: the application reports its real health and operation status. If it is unavailable, LeadMind must surface the failure and continue only through the explicitly supported non-memory path; it must not pretend a memory was recalled or retained.
+
+Implementation details and the verified SDK contract: [Hindsight memory design](docs/HINDSIGHT_MEMORY_DESIGN.md).
+
 ### Technology stack
 
 | Layer | Tools |
@@ -165,6 +199,30 @@ AI is useful in a sales workflow only when the surrounding system is trustworthy
 - **Honest failure states:** unavailable external services should be visible, not disguised as successful AI behavior.
 
 More detail: [Security](docs/SECURITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Known issues](docs/KNOWN_ISSUES.md)
+
+## Agentic AI in the way we built LeadMind
+
+We used an agent-assisted engineering workflow to help build and validate LeadMind—not just to generate code, but to challenge decisions and check the quality of the system from different perspectives.
+
+The workflow used specialized AI-agent roles with focused responsibilities:
+
+| Agent role | What it examined | Why it mattered |
+|---|---|---|
+| **Architecture reviewer** | Service boundaries, data ownership, API contracts, and the separation between PostgreSQL and Hindsight. | Helped keep the system modular and prevented memory, CRM, and UI responsibilities from becoming tangled. |
+| **Code reviewer** | Backend and frontend changes, error paths, security-sensitive logic, and consistency with existing patterns. | Added another review pass before changes were accepted. |
+| **Test auditor** | Unit and integration test coverage, regression cases, and failure scenarios. | Helped identify untested behavior and turn discovered issues into repeatable checks. |
+| **Tenant-workflow auditor** | Registration, authentication, organization-scoped queries, lead access, and prospect memory-bank boundaries. | Checked that one real-estate team cannot access another tenant's leads or contextual memories. |
+| **Integration verifier** | API/UI behavior, migrations, CI results, and external-service health assumptions. | Helped distinguish a passing code check from a genuinely working deployed integration. |
+
+### Why this mattered for multi-tenant SaaS
+
+LeadMind is designed for multiple independent real-estate organizations. Each tenant has its own users, leads, conversations, properties, tasks, and prospect memories. The agent-assisted review process repeatedly examined cross-tenant scenarios—for example, whether a user from Organization A could list, read, update, or recall memories for a lead belonging to Organization B.
+
+These agents acted as focused engineering reviewers and test assistants. Their suggestions were checked against the codebase and automated tests; they were not given unrestricted database or production access, and their involvement does not mean the deployed product runs a swarm of autonomous coding agents.
+
+**The outcome we aimed for:** faster review cycles, earlier discovery of architectural and isolation mistakes, clearer regression coverage, and more confidence when changing a system where tenant boundaries matter.
+
+See [Agent design](docs/AGENT_DESIGN.md), [Architecture](docs/ARCHITECTURE.md), and [Testing](docs/TESTING.md) for the implemented runtime and verification details.
 
 ## 🚀 Run LeadMind locally
 
@@ -244,7 +302,7 @@ Backend offline and live-provider test guidance is in [Testing](docs/TESTING.md)
 
 For the intended product walkthrough, use the [Demo Script](docs/DEMO_SCRIPT.md). Before presenting, work through the [Demo Readiness Checklist](docs/DEMO_CHECKLIST.md).
 
-**A note on integrations:** the messaging inbox is simulated unless a real WhatsApp Business Cloud account has been configured and verified. A deployed URL or passing CI does not by itself prove live Hindsight or Groq connectivity. Check service health and run the live integration scenario before describing those integrations as live.
+**A note on integrations:** the messaging inbox is simulated unless a real WhatsApp Business Cloud account has been configured and verified. A deployed URL or passing CI does not by itself prove live Hindsight or Groq connectivity. The current staging service must have a valid Hindsight Cloud endpoint and API key configured, with `HINDSIGHT_ENABLED=true`, before its memory integration is live. Check service health and run the live integration scenario before describing those integrations as live.
 
 ## Explore the docs
 
