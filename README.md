@@ -144,7 +144,7 @@ The backend dependency manifest is maintained in `backend/requirements*.txt` / t
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-# Install the backend dependencies using the manifest present in this checkout.
+pip install -e ".[dev]"
 alembic upgrade head
 python -m app.db.seed
 uvicorn app.main:app --host 127.0.0.1 --port 8000
