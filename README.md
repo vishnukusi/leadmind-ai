@@ -125,7 +125,7 @@ docker compose up -d db
 cd backend
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install -e ".[dev]"
 alembic upgrade head
 python -m app.db.seed
 uvicorn app.main:app --host 127.0.0.1 --port 8000
