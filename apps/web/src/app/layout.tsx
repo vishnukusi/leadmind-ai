@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Geist } from "next/font/google";
 
 import "./globals.css";
 import { AuthProvider } from "@/components/auth-provider";
+import { ToastProvider } from "@/components/ui/overlay";
 
-const inter = Inter({
+const geist = Geist({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-geist-sans",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "LeadMind AI — Memory-Powered Real Estate Sales Agent",
   description:
-    "AI-powered sales lead management and persistent-memory follow-up agent for UrbanNest Realty (Hyderabad demo).",
+    "AI-powered sales lead management and persistent-memory follow-up agent pairing PostgreSQL CRM records with Hindsight memory.",
 };
 
 export default function RootLayout({
@@ -22,9 +23,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={geist.variable}>
       <body className="font-sans">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </AuthProvider>
       </body>
     </html>
   );

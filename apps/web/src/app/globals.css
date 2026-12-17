@@ -3,24 +3,69 @@
 @tailwind utilities;
 
 @layer base {
-  html,
+  html {
+    background-color: #f8fafc;
+    color: #172033;
+  }
+
   body {
-    @apply bg-canvas text-ink antialiased;
+    @apply bg-canvas text-ink text-body antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid #4355d9;
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+
+  dialog::backdrop {
+    background: rgb(23 32 51 / 0.4);
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@layer components {
+  .field {
+    @apply h-10 w-full rounded-md border border-line bg-surface px-3 text-body text-ink placeholder:text-muted;
+  }
+
+  textarea.field {
+    @apply h-auto py-2;
+  }
+
+  .link {
+    @apply font-medium text-accent hover:text-accent-hover hover:underline;
+  }
 }
 
-.scrollbar-thin::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+@layer utilities {
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: #cbd5e1;
+    border-radius: 9999px;
+  }
 }
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background-color: #cbd5e1;
-  border-radius: 9999px;
-}
-.scrollbar-thin::-webkit-scrollbar-track {
-  background: transparent;
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
