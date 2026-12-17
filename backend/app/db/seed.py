@@ -38,11 +38,24 @@ def seed_urbannest_demo(db: Session) -> dict[str, int]:
     org = db.scalar(select(Organization).where(Organization.slug == "urbannest-realty-demo"))
     if org is not None:
         if settings.app_env in ("staging", "production") and not settings.demo_admin_password:
-            raise RuntimeError("DEMO_ADMIN_PASSWORD must be explicitly configured to seed demo accounts in staging/production.")
+            raise RuntimeError(
+                "DEMO_ADMIN_PASSWORD must be explicitly configured to seed demo accounts in staging/production."
+            )
         demo_password = settings.demo_admin_password or "UrbanNestDemo!2026"
-        admin = db.scalar(select(User).where(User.organization_id == org.id, User.email == settings.demo_admin_email.lower()))
+        admin = db.scalar(
+            select(User).where(
+                User.organization_id == org.id, User.email == settings.demo_admin_email.lower()
+            )
+        )
         if admin is None:
-            admin = User(organization_id=org.id, email=settings.demo_admin_email.lower(), full_name="Aarav Mehta", password_hash=hash_password(demo_password), role="admin", is_active=True)
+            admin = User(
+                organization_id=org.id,
+                email=settings.demo_admin_email.lower(),
+                full_name="Aarav Mehta",
+                password_hash=hash_password(demo_password),
+                role="admin",
+                is_active=True,
+            )
             db.add(admin)
         else:
             admin.password_hash = hash_password(demo_password)
